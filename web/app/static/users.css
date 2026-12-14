@@ -1,0 +1,47 @@
+/* User block of the administration page (loaded only there). Values and colours come from app.css. */
+.users-wrap { min-width: 0; }
+.users-head { display: flex; align-items: center; justify-content: space-between; gap: calc(var(--space) * 2); margin-bottom: calc(var(--space) * 2); min-height: 48px; }
+.users-head .primary { width: auto; min-height: 48px; margin: 0; padding: 0 calc(var(--space) * 3); white-space: nowrap; }
+.users-list { max-width: none; padding: calc(var(--space) * 1.5); display: flex; flex-direction: column; gap: var(--space); border-radius: var(--radius-xl); }
+.user-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(var(--space) * 1.5);
+  min-height: 64px;
+  padding: 10px 14px;
+  background: var(--field);
+  border: var(--bw) solid var(--glass-border);
+  border-radius: var(--radius-button); box-shadow: var(--inset); }
+.user-main { display: flex; flex-direction: column; min-width: 0; }
+.user-email { font-weight: 600; overflow-wrap: anywhere; }
+.user-role { font-size: 0.78rem; color: var(--muted); }
+.user-note { font-size: 0.78rem; color: var(--success); }
+.user-note.is-error { color: var(--error); }
+.user-actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+.user-actions .icon-button { background: none; border: 0; box-shadow: none; color: var(--muted); }
+.user-actions .icon-button:hover { color: var(--accent); background: var(--raise); transform: none; }
+.user-actions .icon-button[aria-pressed="true"] { color: var(--accent); }
+.user-actions .icon-button[data-delete]:hover { color: var(--danger); border-color: var(--danger); box-shadow: var(--glow-danger); }
+.user-actions .chip { justify-content: center; text-align: center; padding: 0; transition: opacity 0.25s; }
+.chip[data-admin], .slot-admin { width: 80px; }
+.chip[data-superadmin], .slot-super { width: 112px; }
+.slot { flex: none; height: 1px; }
+.slot-icon { width: 44px; }
+.chip.is-off { opacity: 0; pointer-events: none; }
+.chip { min-height: 36px; padding: 0 14px; border-radius: var(--radius-pill); font-size: 0.85rem; font-weight: 600; color: var(--muted); }
+.chip:hover { box-shadow: var(--halo), var(--depth); border-color: var(--accent); }
+.chip[aria-checked="false"]:hover { color: var(--accent); }
+.chip[aria-checked="true"] { color: var(--on-accent); background: var(--accent); border-color: transparent; }
+/* Superadmin is something special: a white glow instead of the accent (a skin may change --super-*). */
+:root { --super-bg: linear-gradient(135deg, #ffffff, #fff1e2); --super-text: #6b4128; --super-glow: 0 0 0 1px rgba(255, 255, 255, 0.95), 0 0 14px rgba(255, 255, 255, 0.9), 0 2px 10px rgba(232, 132, 90, 0.3); }
+.chip[data-superadmin][aria-checked="true"] { color: var(--super-text); background: var(--super-bg); border-color: transparent; box-shadow: var(--super-glow); }
+.user-row[data-role="superadmin"] .user-role { color: var(--text); }
+@media (max-width: 560px) {
+  .users-head { flex-wrap: wrap; }
+  .user-row { flex-wrap: wrap; }
+  /* The actions stand on a line of their own: the empty slots (they keep the columns of the wide list in line) would
+     make it wider than the row. */
+  .user-actions { margin-left: auto; max-width: 100%; }
+  .user-actions .slot { display: none; }
+}

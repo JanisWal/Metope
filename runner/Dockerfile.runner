@@ -1,0 +1,20 @@
+# The runner itself (runner/runner.py): talks to the hub and starts the agent containers through the
+# Docker socket. Build context is the repo root (see compose.yml). Only the Docker CLI is copied from
+# the official image "docker:cli" (fixed version and digest: the one the runner was built with): no daemon, no extra packages.
+FROM docker:29.10.1-cli@sha256:4e60c31615e83523afbb59773b25d055c0da9edcd5f80a4c6a6eebad49de1a25 AS dockercli
+FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
+COPY --from=dockercli /usr/local/bin/docker /usr/local/bin/docker
+# Compose (27.11.2026): runner/hubctl.py stops and starts the hub's services while it puts a backup back or changes .env.
+COPY --from=dockercli /usr/local/libexec/docker/cli-plugins/docker-compose /usr/local/libexec/docker/cli-plugins/docker-compose
+# Proven encryption for the saved Claude tokens (runner/tokens.py); age for the backups (runner/hubctl.py, 27.11.2026:
+# the same pinned version as the web service, which makes the recovery key; it encrypts files in a stream).
+COPY runner/requirements.runner.txt /tmp/requirements.txt
+RUN pip install --no-cache-dir --require-hashes -r /tmp/requirements.txt && rm /tmp/requirements.txt
+# git: the projects' code and the tasks' folders (runner/workspace.py), 15.11.2026; ssh-keygen checks the signature of an
+# update (hubctl.signed).
+RUN apt-get update && apt-get install -y --no-install-recommends git openssh-client && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+COPY runner/ /app/runner/
+# The server joining the owner's network (runner/hubctl.py, action "tailnet") runs this script on the server itself.
+COPY deploy/tailnet.sh /app/runner/tailnet.sh
+CMD ["python", "-u", "-m", "runner.runner"]

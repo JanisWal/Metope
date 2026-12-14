@@ -1,0 +1,1012 @@
+/* Project page: the cycle of stations on the left, the board in the middle. Design: DESIGN.md 10b. */
+
+:root {
+  /* The soft glowing line that separates things on this page: strong in the middle, gone at both ends. */
+  --line-core: color-mix(in srgb, var(--accent) 65%, var(--text) 10%);
+  --line-glow: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+.appear { animation: fade 0.3s ease both; }
+
+/* The project page fills the window down to the same line as the chat window (96 px above the bottom, clear of the theme button): main keeps that padding, the columns stretch to it. */
+.project-page main { display: flex; align-items: stretch; place-items: initial; padding-top: 4px; }
+/* The stations are as wide as their longest name plus the same room on both sides (it ends with
+   symmetric space after "Programmierer"; in English or any later language too, nothing is cut). */
+.project { flex: 1; min-width: 0; width: 100%; max-width: none; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: calc(var(--space) * 3.5); align-items: stretch; }
+
+/* ===== Stations: the segment slider of the file tabs, upright (the same look, not only the same
+   mechanics). A sunken glass groove holds the stations; the open one sits on a glass thumb (segment.js) that slides
+   with a spring and can be dragged up or down. Values as .file-tabs / .file-thumb. Only transform moves. */
+.stations {
+  position: relative; align-self: start; display: flex; flex-direction: column; gap: 0; padding: 4px; border-radius: var(--radius-lg);
+  border: var(--bw) solid var(--glass-border); background: var(--glass-lit), var(--glass);
+  box-shadow: var(--depth), var(--shadow); -webkit-backdrop-filter: blur(calc(28px * var(--frost))) saturate(1.6); backdrop-filter: blur(calc(28px * var(--frost))) saturate(1.6);
+}
+.station-thumb {
+  position: absolute; top: 0; left: 4px; right: 4px; z-index: 0; border-radius: var(--radius-md); pointer-events: none; will-change: transform;
+  background: var(--thumb);
+  box-shadow: var(--thumb-shadow);
+}
+.stations.seg-dragging .station-thumb { box-shadow: 0 12px 26px color-mix(in srgb, var(--accent) 36%, transparent), inset 0 1px 0 var(--highlight); }
+.station {
+  position: relative; z-index: 1; display: flex; align-items: center; min-height: 44px; padding: 0 14px; border-radius: var(--radius-md);
+  color: var(--muted); font-weight: 650; text-decoration: none; transition: color 0.2s, background-color 0.2s;
+}
+.station-label { position: relative; }
+a.station:not(.active):hover { color: var(--text); }
+.station.active, .station.seg-over { color: var(--text); }
+.station.active { cursor: grab; }
+.stations.seg-dragging, .stations.seg-dragging .station { cursor: grabbing; }
+.station.off { opacity: 0.55; cursor: default; }
+
+/* ===== Board ===== */
+html[data-view] .boardwrap:not([hidden]) { visibility: hidden; }   /* until stations.js shows the view of the address */
+.boardwrap { min-width: 0; display: flex; flex-direction: column; gap: calc(var(--space) * 2.5); }
+.board { flex: 1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: calc(var(--space) * 3); align-items: stretch; }
+.column { max-width: none; min-height: 260px; padding: 22px 22px 18px; border-radius: var(--radius-card); display: flex; flex-direction: column; gap: 14px; }
+.column-head { display: flex; align-items: center; gap: 10px; padding-bottom: 4px; }
+.column-head h2 { flex: 1; margin: 0; font-size: 1.2rem; letter-spacing: -0.01em; }
+.add { position: relative; width: 36px; height: 36px; min-width: 36px; min-height: 36px; color: var(--accent); }
+.add svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
+.add::after, .card-btn::after { content: ""; position: absolute; inset: -6px; border-radius: 50%; } /* bigger hit area */
+
+/* Items are lines of text separated by a thin glowing line, not blocks. */
+.cards { display: flex; flex-direction: column; gap: 0; min-height: 52px; }
+.card { position: relative; display: flex; align-items: flex-start; gap: var(--space); padding: 13px 6px 13px 8px; border-radius: var(--radius-md); background: none; border: 0; box-shadow: none; cursor: grab; transition: translate 0.25s var(--spring), background 0.2s; touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.card::after { content: ""; position: absolute; left: 3%; right: 3%; bottom: 0; height: 1px; background: linear-gradient(90deg, transparent, var(--line-core) 50%, transparent); box-shadow: 0 0 8px var(--line-glow); pointer-events: none; }
+.cards > .card:last-child::after { display: none; }
+.cards > .card { scroll-margin-block: 96px; }
+/* The lifted card keeps its hit area (pattern .file-row): 4 px past every edge while lifted, behind its content. */
+.open-list .card::before { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; }
+.open-list .card:hover::before { inset: -4px; pointer-events: auto; }
+.open-list .card:hover { translate: 0 -1px; background: color-mix(in srgb, var(--field) 45%, transparent); box-shadow: var(--inset); }
+
+.card-title { flex: 1; min-width: 0; padding-top: 4px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; user-select: none; }
+/* A suggestion stands in the same list as the agreed items: "Vorschlag" under the bullet and the
+   two pills on their own line below; it can not be dragged until it is accepted. */
+.card.proposed { flex-wrap: wrap; }
+.card-choice { flex: 1 0 100%; display: flex; justify-content: flex-end; gap: 6px; margin-top: 6px; }
+/* Who put a card there and the context behind the bullet (19.11.2026): a quiet line, the context folded under it. */
+.card-title .card-from { display: block; font-size: 0.74rem; font-weight: 600; color: var(--muted); }
+.card-title.has-details { cursor: pointer; }
+.card-title.has-details .card-text::after { content: " ›"; color: var(--muted); font-weight: 400; display: inline-block; transition: transform 0.25s var(--spring-soft); }
+.card-title.has-details.open .card-text::after { transform: rotate(90deg); }
+.card-title .card-details { display: block; margin-top: 6px; font-size: 0.84rem; font-weight: 400; line-height: 1.45; color: var(--muted); white-space: pre-line; user-select: text; }
+@media (prefers-reduced-motion: reduce) { .card-title.has-details .card-text::after { transition: none; } }
+.card-btn { position: relative; flex: none; width: 32px; height: 32px; min-width: 32px; min-height: 32px; color: var(--muted); background: none; border-color: transparent; box-shadow: none; }
+/* The cross of a window without a form sits at the top left, on the side of the back button: one place to go back, one level at a time (11.12.2026, NORMEN.md Positionen). */
+:is(header, .viewer-head) > .card-btn[data-close] { order: -1; }
+.card-btn svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.card-btn:hover { transform: none; color: var(--text); }
+.card-btn.quiet { opacity: 0; transition: opacity 0.2s, color 0.2s; }
+.card:hover .card-btn.quiet, .card-btn.quiet:focus-visible { opacity: 1; }
+.card-btn.quiet:hover, .card-btn.no:hover { color: var(--danger); }
+/* Suggestions of Claude (small and major updates): take over = strong green, reject = the red of the delete buttons. */
+.card.proposed { align-items: center; cursor: default; }
+/* An item with the agents (15.11.2026): its stage under the title, the report behind the "i" (ui.info_dot). */
+.card-btn.quiet.start:hover { color: var(--go); }
+.card-btn.go, .card-btn.stop { width: 34px; height: 34px; min-width: 34px; min-height: 34px; border-color: color-mix(in srgb, var(--shine) 35%, transparent); }
+.card-btn.go svg, .card-btn.stop svg { width: 18px; height: 18px; stroke-width: 2.4; }
+.card-btn.go { color: var(--on-go); background: linear-gradient(180deg, color-mix(in srgb, var(--shine) 30%, transparent), transparent 55%), var(--go); box-shadow: var(--depth), var(--glow-go); }
+.card-btn.stop { color: var(--on-danger); background: linear-gradient(180deg, color-mix(in srgb, var(--shine) 28%, transparent), transparent 55%), var(--danger); box-shadow: var(--depth), var(--glow-danger); }
+.card-btn.go:hover, .card-btn.stop:hover { color: inherit; filter: brightness(1.08); }   /* no lift: see app.css */
+.card-btn.go:hover { color: var(--on-go); }
+.card-btn.stop:hover { color: var(--on-danger); }
+
+/* ===== Trash and archive: one panel, swapped for the board by the two buttons next to the gear ===== */
+.vault { flex: 1; max-width: none; min-height: 260px; padding: 26px; border-radius: var(--radius-card); }
+.vault h2 { margin: 0 0 14px; font-size: 1.2rem; letter-spacing: -0.01em; }
+.vault .muted { margin: 0; }
+.trash-list { list-style: none; margin: 0 0 var(--space); padding: 0; display: flex; flex-direction: column; }
+.trash-row { position: relative; display: flex; align-items: center; gap: 6px; padding: 10px 6px 10px 8px; }
+.trash-row::after { content: ""; position: absolute; left: 2%; right: 2%; bottom: 0; height: 1px; background: linear-gradient(90deg, transparent, var(--line-core) 50%, transparent); box-shadow: 0 0 8px var(--line-glow); }
+.trash-list > .trash-row:last-child::after { display: none; }
+.trash-title { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.trash-title small { display: block; font-size: 0.78rem; font-weight: 500; color: var(--muted); }
+
+/* ===== Manager view: the second view of the page, tiles of the manager (DESIGN.md 10b) ===== */
+/* Three columns as sketched: status and devices | checks and files | chat above "waiting for you". The
+   tall tiles (m-grow, m-chat) take the free height, so files and devices are "dynamic". */
+.manager { min-width: 0; display: grid; grid-template-columns: minmax(0, 1.22fr) minmax(0, 1.2fr) minmax(0, 1.6fr); gap: calc(var(--space) * 3); align-items: stretch; }
+.mcol { min-width: 0; display: flex; flex-direction: column; gap: calc(var(--space) * 3); }
+.mtile.m-grow { flex: 1 1 0; }
+.mtile.m-chat { flex: 3 1 0; min-height: 360px; }
+.mtile { max-width: none; min-height: 120px; padding: 20px 22px 18px; border-radius: var(--radius-card); display: flex; flex-direction: column; gap: 10px; }
+.mtile header { display: flex; align-items: center; gap: 10px; }
+.mtile h2 { flex: 1; margin: 0; font-size: 1.2rem; letter-spacing: -0.01em; }
+.mtile p { margin: 0; line-height: 1.45; }
+/* Status and checks sit side by side and stay level while they are empty: the two hints wrap
+   differently (up to 4 lines in a narrow column) and the plus button makes the checks header taller, so both get the same room to start with: also enough for the first two checks. */
+.mtile.m-status, .mtile.m-checks { min-height: 190px; }
+/* Splitter between two tiles of a column (splitter.js): it takes no room (the gap stays 24 px), its
+   hit area is the gap. The bar (48 x 5 px, round ends) shows only while the pointer is over it or it has the focus,
+   grows to full length with a spring-like curve and turns accent while dragged. */
+.m-split { position: relative; flex: none; height: 0; margin: calc(var(--space) * -1.5) 0; z-index: 2; cursor: row-resize; touch-action: none; outline: none; }
+.m-split::before { content: ""; position: absolute; left: 12%; right: 12%; top: calc(var(--space) * -1.5); bottom: calc(var(--space) * -1.5); }
+.m-split::after {
+  content: ""; position: absolute; left: 50%; top: 50%; width: 48px; height: 5px; margin: -2.5px 0 0 -24px; border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--muted) 60%, transparent); box-shadow: inset 0 1px 0 var(--highlight);
+  opacity: 0; transform: scaleX(0.5); transition: opacity 0.2s, transform 0.35s var(--spring), background 0.2s;
+}
+.m-split:hover::after, .m-split:focus-visible::after, .m-split.active::after { opacity: 1; transform: none; }
+.m-split.active::after, .m-split:focus-visible::after { background: var(--accent); }
+html.splitting, html.splitting * { cursor: row-resize !important; -webkit-user-select: none !important; user-select: none !important; }
+@media (min-width: 1101px) {
+  .mcol.split-set > :has(+ .m-split) { flex: var(--split) 1 0; }
+  .mcol.split-set > .m-split + * { flex: calc(1 - var(--split)) 1 0; }
+  /* A shared column: a tile may shrink to its header, its content fades out below the usual minimum (splitter.js),
+     and the lists use all the height they get. */
+  .mcol.split-set > .mtile { min-height: 0; }
+  .mcol.split-set .file-scroll, .mcol.split-set .check-list { max-height: none; }
+  .mcol.split-set .check-list { flex: 1 1 auto; min-height: 0; }
+  .mtile.m-folded { overflow: clip; }
+  .mtile.m-folded > :not(header) { opacity: var(--fold, 1); }
+  .mtile.m-shut > :not(header) { visibility: hidden; }
+  /* The status text of the AI (split-extra): folded away until the splitter below the tile brings it out; only it
+     fades, the rest of the tile stays (17.11.2026). */
+  .mtile.has-extra.m-folded > :not(header) { opacity: 1; }
+  .mtile.has-extra.m-folded > .split-extra { opacity: var(--fold, 1); }
+  .mtile.has-extra.m-shut > :not(header) { visibility: visible; }
+  /* Folded up to its header (22.11.2026: the top of the next line still showed in the padding): nothing else shows,
+     not even in the status. */
+  .mtile.m-headonly > :not(header) { visibility: hidden !important; }
+}
+/* The drop-down at the pencil next to the title (name and description of the project). */
+.title-menu { position: absolute; top: calc(100% + 10px); left: 50%; translate: -50% 0; z-index: 25; width: min(520px, calc(100vw - 32px)); max-width: none; padding: 20px 22px 18px; border-radius: var(--radius-card); }
+.title-menu label { margin-bottom: calc(var(--space) * 1.5); }
+.title-menu .actions { margin-top: var(--space); align-items: center; }
+.title-menu .actions > button { min-height: 40px; }   /* narrower and lower than a dialog's buttons */
+.title-menu .actions > button:not(.icon-btn) { flex: 0 1 108px; }
+.title-menu .actions > .icon-btn { flex: 0 0 48px; margin-left: auto; }   /* the export sign sits at the right edge, apart from cancel and save */
+.title-menu [data-export-project-note] { margin: var(--space) 0 0; font-size: 0.88rem; }
+textarea {
+  display: block; width: 100%; min-height: 110px; margin-top: var(--space); padding: 12px calc(var(--space) * 2);
+  font: inherit; font-size: 1rem; line-height: 1.45; color: var(--text); caret-color: var(--accent); resize: vertical;
+  background: var(--field); border: var(--bw) solid var(--glass-border); border-radius: var(--radius-button);
+  box-shadow: var(--inset); transition: border-color 0.2s, box-shadow 0.2s;
+}
+textarea::placeholder { color: var(--muted); opacity: 0.6; }
+textarea:focus { outline: none; border-color: var(--accent); box-shadow: var(--inset), var(--focus-ring); }
+
+@media (max-width: 1100px) {
+  .manager { grid-template-columns: 1fr; }
+  .m-split { display: none; }   /* one column: every tile has its own height, nothing to share */
+  .mtile.m-grow, .mtile.m-chat { flex: none; }
+  .mtile.m-grow { min-height: 180px; }
+  /* One column (phone, narrow window): the chat has a fixed height and its log scrolls inside, instead of growing
+     with every answer until the page is endless . */
+  .mtile.m-chat { min-height: 280px; height: min(72dvh, 620px); }
+  .title-menu { left: 0; translate: none; }
+  .project { grid-template-columns: 1fr; }
+  .board { grid-template-columns: 1fr; }
+  .column, .vault { min-height: 0; }
+  /* The groove lies across and scrolls sideways; the thumb is as wide as the open station. */
+  .stations { flex-direction: row; align-items: stretch; margin-bottom: 12px; overflow-x: auto; overscroll-behavior: contain; scrollbar-width: none; }
+  .stations::-webkit-scrollbar { display: none; }
+  .station { flex: none; white-space: nowrap; min-height: 40px; padding: 0 18px; }
+  .station-thumb { left: 0; right: auto; top: 3px; bottom: 3px; }
+}
+@media (max-width: 560px) {
+  .column { padding: 16px; }
+}
+
+html.dragging-active .open-list .card:not(.drop-target):hover { translate: none; background: none; }
+.card.drop-target { translate: 0 -2px; background: color-mix(in srgb, var(--accent) 12%, transparent); }
+/* The carried line is a clone above everything: it gets its own glass back and loses the separator. */
+html .card.drag-clone { background: color-mix(in srgb, var(--bg) 88%, var(--glass)); border-radius: var(--radius-lg); }
+html .card.drag-clone::after { display: none; }
+
+/* Manager chat (see web/app/chat.py): the big tile at the right of the Manager view. It replaced the slim window
+   that was fixed at the right edge. The log scrolls inside the tile; the tile keeps its share of the column. */
+/* Compact: the hint is an "i" next to the title, the switch a pill next to the model, so the log
+   starts right under the header, ends right above the input, and the newest answer sits just over the input. */
+.m-chat .muted { font-size: 0.88rem; }
+.m-chat-tools { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 5px; margin-left: auto; }
+.m-chat.mtile header { gap: 8px; }   /* title, "i", globe and capsule in one row down to about 1280 px windows */
+.m-chat-tools .model-picker { margin-left: 0; }
+.m-chat.mtile header:has(.m-chat-tools) h2 { flex: 0 0 auto; }
+.m-chat header .info-dot { width: 30px; height: 30px; margin-left: -6px; }
+.chat-log { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px; margin: 0 0 2px; padding: 0; overflow-y: auto; overscroll-behavior: contain; list-style: none; font-size: 0.92rem; line-height: 1.42; }
+.chat-log > :first-child { margin-top: auto; }   /* few messages stand at the bottom, next to the input, like any chat */
+.chat-msg { display: flex; flex-direction: column; gap: 1px; max-width: 92%; padding: 7px 12px; border-radius: var(--radius-lg); background: var(--field); border: var(--bw) solid var(--glass-border); box-shadow: var(--inset); }
+.chat-msg.you { align-self: flex-end; background: color-mix(in srgb, var(--accent) 22%, transparent); }
+.chat-msg.failed .chat-text { color: var(--error); }
+.chat-msg.wait .chat-text { color: var(--muted); }
+.chat-who { font-size: 0.68rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+.chat-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.chat-text a { color: var(--accent); text-underline-offset: 3px; }
+.chat-code { position: relative; }
+.chat-code pre { padding-right: 46px !important; }
+.chat-text pre { margin: 6px 0; padding: 8px 10px; overflow-x: auto; overscroll-behavior: contain; white-space: pre; background: var(--field); border: var(--bw) solid var(--glass-border); border-radius: var(--radius-md); font-size: 0.8rem; box-shadow: var(--inset); }
+.chat-text code { font-family: var(--font-mono); font-size: 0.85em; }
+.chat-text strong { font-weight: 700; }
+/* The thoughts of the AI above its answer (chat.js): a quiet line that opens and folds them, the text muted and
+   indented by a thin line, scrolling inside so a long train of thought never makes the chat long. */
+.chat-think {
+  align-self: flex-start; display: inline-flex; align-items: center; gap: 7px; min-height: 32px; margin: 0; padding: 0 2px;
+  min-width: 0; border: 0; border-radius: var(--radius-sm); background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none;
+  color: var(--muted); font: inherit; font-size: 0.8rem; font-weight: 600; cursor: pointer;
+}
+.chat-think:hover { color: var(--text); transform: none; }   /* a line of text, not a glass button: no lift */
+.chat-think:focus-visible { outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent); }
+.chat-think-mark { flex: none; width: 6px; height: 6px; margin: 0 1px; border-right: 1.6px solid currentColor; border-bottom: 1.6px solid currentColor; transform: rotate(-45deg); }
+.chat-thoughts {
+  max-height: 12em; overflow-y: auto; overscroll-behavior: contain; margin: 0 0 6px; padding: 1px 0 1px 10px;
+  border-left: 2px solid var(--glass-border); color: var(--muted); font-size: 0.84rem; line-height: 1.45;
+  white-space: pre-wrap; overflow-wrap: anywhere;
+}
+/* Input and "Send": the field starts with one line and grows with the text up to three
+   (chat.js), small type so more of the question is in view; "Send" is small and stays at the bottom line. */
+.chat-form { display: flex; gap: 6px; align-items: flex-end; }
+.chat-form label { flex: 1; min-width: 0; margin: 0; }
+.chat-form textarea { display: block; min-height: 38px; height: 38px; max-height: calc(3 * 1.35em + 18px); margin: 0; padding: 8px 12px; font-size: 0.9rem; line-height: 1.35; resize: none; overflow-y: auto; overscroll-behavior: contain; border-radius: var(--radius-lg); }
+/* "Send" is a small round button with an arrow (the shared round glass button), so the field gets the room. */
+.chat-form .chat-send { position: relative; flex: none; width: 38px; min-width: 38px; height: 38px; min-height: 38px; color: var(--accent); }
+.chat-form .chat-send svg { width: 19px; height: 19px; }
+.chat-form .chat-send::after { content: ""; position: absolute; inset: -3px; border-radius: 50%; }   /* 44 px hit area */
+.chat-form button:disabled { opacity: 0.55; cursor: default; transform: none; }
+.m-chat .error { margin: 0; }
+/* Settings of the manager in a tile header (model in the chat, autonomy at "waiting for you"): a pill with the
+   chevron of the language select; core.js gives it the same glass list as the language select in the drawer. */
+.mtile header { flex-wrap: wrap; }
+.m-select { position: relative; flex: none; margin: 0; font-size: 0.82rem; color: var(--text); }
+.m-select select { height: 34px; min-height: 34px; padding: 0 34px 0 14px; font: inherit; font-weight: 700; color: var(--text); background: var(--raise); border: var(--bw) solid var(--glass-border); border-radius: var(--radius-pill); -webkit-appearance: none; appearance: none; cursor: pointer; transition: border-color 0.2s; box-shadow: var(--raise-sh); }
+.m-select select:hover, .m-select select[aria-expanded="true"] { border-color: var(--accent); }
+.m-select select:focus-visible { outline: none; border-color: var(--accent); box-shadow: var(--focus-ring); }
+.m-select.has-select > svg { top: 50%; bottom: auto; right: 12px; width: 16px; height: 16px; translate: 0 -50%; }
+.m-select .select-menu { left: auto; right: -1px; min-width: 220px; z-index: 6; }
+.m-select .select-option { min-height: 40px; font-size: 0.86rem; }
+/* Model and effort level side by side (ui.model_picker). Each box is as wide as its value, not as its longest choice
+   (where the browser can); the title keeps its line, and when both do not fit the pair moves under it, to the right. */
+/* Compact: model and level are ONE capsule, round only at its two ends, split in the middle by a
+   single fine line; each half opens its own list. The capsule carries border and glass, the halves only tint. */
+.model-picker {
+  display: inline-flex; flex: none; margin-left: auto; position: relative;
+  background: var(--raise); border: var(--bw) solid var(--glass-border); border-radius: var(--radius-pill);
+  transition: border-color 0.2s; box-shadow: var(--raise-sh); }
+.model-picker:hover, .model-picker:has(select[aria-expanded="true"]) { border-color: var(--accent); }
+.model-picker select { field-sizing: content; }
+.model-picker .m-select select { height: 28px; min-height: 28px; padding: 0 22px 0 10px; background: transparent; border: 0; border-radius: 0; }
+.model-picker .m-select:first-child select { border-radius: var(--radius-pill) 0 0 var(--radius-pill); }
+.model-picker .m-select:not(:first-child) select { border-radius: 0 var(--radius-pill) var(--radius-pill) 0; }   /* level or strength: one is hidden */
+.model-picker .m-select:hover select, .model-picker .m-select select[aria-expanded="true"] { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.model-picker .m-select ~ .m-select::before { content: ""; position: absolute; left: 0; top: 5px; bottom: 5px; width: 1px; background: var(--glass-border); z-index: 1; pointer-events: none; }
+.model-picker .m-select.has-select > svg { right: 7px; width: 13px; height: 13px; }
+.model-picker .m-select::after { content: ""; position: absolute; inset: -8px 0; }   /* 44 px hit area */
+.mtile header:has(.model-picker) h2 { flex: 1 0 auto; }
+.model-picker .m-select:last-child .select-menu { min-width: 150px; }
+/* "Web + code together" as a pill: it looks like the drop-downs beside it, but it is pressed or
+   not. Pressed (code with the open internet, the bolder choice) it is red like the armed trash circle of the files. */
+.m-pill {
+  position: relative; flex: none; height: 30px; min-height: 30px; min-width: 0; padding: 0 12px;
+  font-size: 0.82rem; font-weight: 700; color: var(--muted);
+  background: var(--raise); border: var(--bw) solid var(--glass-border); border-radius: var(--radius-pill);
+  box-shadow: var(--raise-sh); transition: transform 0.25s var(--spring-hard), color 0.2s, background 0.2s, border-color 0.2s, box-shadow 0.2s;
+}
+.m-pill::after { content: ""; position: absolute; inset: -7px -2px; border-radius: var(--radius-pill); }   /* 44 px hit area */
+.m-pill:hover { color: var(--text); border-color: var(--accent); transform: none; }
+.m-pill:active { transform: scale(0.96); }
+.m-pill[aria-pressed="true"] { color: var(--on-danger); background: var(--danger); border-color: color-mix(in srgb, var(--danger) 70%, white); box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 28%, transparent), 0 0 16px color-mix(in srgb, var(--danger) 50%, transparent); }
+.m-pill[aria-pressed="true"]:hover { color: var(--on-danger); }
+/* As a round button with a globe (title, switch and capsule in one row): 30 px like the capsule. */
+/* The same globe in the manager chat and in every role's tab (19.11.2026: in the tabs it lacked its symbol and looked
+   like a lamp). */
+.m-globe { width: 30px; padding: 0; border-radius: var(--radius-round); display: inline-grid; place-items: center; }
+.m-globe svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+/* An open list of a drop-down lies above the tiles that come after its own (each glass tile is a layer of its own). */
+.glass:has(.has-select.open) { position: relative; z-index: 30; }
+
+/* ===== Regular checks (Manager view): a list with the plus in the header, due ones in bold ===== */
+.m-add { position: relative; flex: none; width: 36px; height: 36px; min-width: 36px; min-height: 36px; color: var(--accent); }
+.m-add svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
+.m-add::after { content: ""; position: absolute; inset: -6px; border-radius: 50%; } /* bigger hit area */
+.check-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; max-height: 280px; overflow-y: auto; overscroll-behavior: contain; overflow-x: hidden; }
+.check-row { position: relative; display: flex; align-items: center; gap: 6px; padding: 10px 4px 10px 6px; }
+.check-row::after { content: ""; position: absolute; left: 2%; right: 2%; bottom: 0; height: 1px; background: linear-gradient(90deg, transparent, var(--line-core) 50%, transparent); box-shadow: 0 0 8px var(--line-glow); }
+.check-list > .check-row:last-child::after { display: none; }
+.check-text { flex: 1; min-width: 0; }
+.check-title { display: block; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+.check-text small { display: block; font-size: 0.78rem; font-weight: 500; color: var(--muted); }
+.check-row.due .check-text small { font-weight: 700; color: var(--text); }
+
+/* Weekday circles of a daily check: two letters, ticked = accent. The real checkbox sits
+   invisibly on top, so it keeps focus and keyboard; the circle shows the state. */
+.check-days .setting-label { display: block; margin-bottom: 8px; }
+.check-days-row { display: flex; justify-content: space-between; gap: 6px; }
+.check-day { position: relative; display: grid; place-items: center; flex: 1 1 0; max-width: 44px; min-height: 44px; cursor: pointer; } /* 44 px high to touch, also when the circle is smaller */
+.check-day input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.check-day span {
+  display: grid; place-items: center; width: 100%; aspect-ratio: 1; border-radius: 50%;
+  font-size: 0.82rem; font-weight: 600; color: var(--muted); user-select: none;
+  background: var(--field); border: var(--bw) solid var(--glass-border);
+  transition: background-color 0.2s, color 0.2s, transform 0.25s var(--spring-hard); box-shadow: var(--inset); }
+.check-day input:checked + span { color: var(--on-accent); background: var(--accent); border-color: transparent; }
+.check-day:active span { transform: scale(0.92); }
+.check-day input:focus-visible + span { outline: 3px solid var(--accent); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .check-day span { transition: none; } }
+
+/* The hidden list of the cycle drop-down must not make the dialog scroll (the browser gives dialogs overflow: auto). */
+#check-dialog { overflow: visible; }
+
+/* One design language: trash and archive belong to the board, so they are not shown in the Manager view. */
+.manager-open .drawer-extra[aria-controls="vault"] { display: none; }
+/* The Manager's own pair (chat archive, trash of the files): the same buttons, only shown in the Manager view. */
+body:not(.manager-open) .drawer-extra.m-extra { display: none; }
+/* Opened, its list takes the place of the three columns. */
+.manager.vault-open > .mcol { display: none; }
+.m-vault { grid-column: 1 / -1; }
+.m-vault h2 { display: flex; align-items: center; gap: 4px; }
+/* Earlier versions of the memory files (memory.py, 16.11.2026): the run cards of the role views, a restore arrow in the head */
+.m-vault .versions-head { margin-top: calc(var(--space) * 2); }
+.version-row { list-style: none; }
+.version-row .r-run > summary .card-btn { justify-self: end; }
+.version-text:empty { display: none; }
+.archive-open { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 0; text-align: left;
+  font: inherit; font-weight: 600; color: var(--text); background: none; border: 0; box-shadow: none; cursor: pointer; }
+.archive-open:hover { transform: none; color: var(--accent); }
+.archive-open small { font-weight: 500; }
+/* One day of the archive, like the chat: a wide glass sheet, its log scrolls inside. */
+dialog.archive-day[open] { display: flex; flex-direction: column; width: min(760px, calc(100vw - 32px)); max-width: none; max-height: min(82vh, 900px); gap: 10px; }
+.archive-log { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.archive-log > :first-child { margin-top: 0; }
+/* The big preview of a TIFF or raw picture is being made: the three dots, larger, in the middle of the viewer. */
+.viewer-wait { margin: auto; color: var(--muted); }
+.viewer-wait i { width: 9px; height: 9px; }
+
+/* Files and links of the Manager view (glass and Apple-like on 13.11.2026, apple-design skill):
+   five tabs in ONE row as a segmented control (a glass highlight slides under the chosen one with a spring), the
+   files as small bordered glass cards with sharp corners and the edge light of the glass. A card gets a thicker
+   border and a lift on hover and gives way when pressed. Dragging files onto the tile makes the tabs pop up like
+   glass drops (spring in files.js). Material weight: the tabs are the lightest layer, the cards sit above the tile. */
+.m-files { container-type: inline-size; --file-line: color-mix(in srgb, var(--text) 16%, transparent); --file-line-hover: color-mix(in srgb, var(--text) 40%, transparent); --file-soft: 0 4px 14px color-mix(in srgb, var(--text) 9%, transparent), 0 1px 2px color-mix(in srgb, var(--text) 10%, transparent); }
+.m-files header h2 { flex: 0 1 auto; }
+/* The name of the open area uses all the room up to the circles and is cut there, without dots. */
+.m-files .file-area { flex: 1; min-width: 0; font-size: 1.2rem; font-weight: 600; letter-spacing: -0.01em; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: clip; }
+.m-files .file-tools { position: relative; margin-left: auto; display: flex; align-items: center; gap: 8px; flex: none; }
+/* The area name runs up to the trash circle. The download symbol takes no room of its own: it
+   springs in over the end of the name, which fades out under it (--dl from files.js, 0 = hidden, 1 = shown). */
+.m-files .file-dl { position: absolute; right: calc(100% + 4px); top: 50%; margin-top: -16px; }
+.m-files .file-area { --fade: calc(1 - var(--dl, 0)); -webkit-mask-image: linear-gradient(to left, rgb(0 0 0 / var(--fade)) 0, rgb(0 0 0 / var(--fade)) 34px, #000 70px); mask-image: linear-gradient(to left, rgb(0 0 0 / var(--fade)) 0, rgb(0 0 0 / var(--fade)) 34px, #000 70px); }
+/* The trash circle is a switch: pressed it glows red and deleting does not ask first. The enlarge circle makes the tile
+   take the whole Manager area (the other tiles step aside). */
+.m-files .file-trash-mode.armed { color: var(--on-danger); background: var(--danger); border-color: color-mix(in srgb, var(--danger) 70%, white); box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 32%, transparent), 0 0 20px color-mix(in srgb, var(--danger) 65%, transparent); }
+.m-files .file-trash-mode.armed:hover:hover { color: var(--on-danger); }
+/* A shift click marks files: the row is lit in green, and the trash circle changes its job from the
+   switch "do not ask" (red) to "delete everything marked" (green, with a label that says how many). */
+.file-row.selected { border-color: var(--go); background: linear-gradient(180deg, color-mix(in srgb, var(--shine) 16%, transparent), transparent 60%), color-mix(in srgb, var(--go) 16%, var(--glass)); box-shadow: inset 0 1px 0 var(--highlight), 0 0 0 1px var(--go), 0 6px 16px color-mix(in srgb, var(--go) 22%, transparent); }
+.file-row.selected .file-tile { border-color: var(--go); color: var(--go); }
+.m-files .file-trash-mode.bulk, .m-files .file-trash-mode.bulk:hover { color: var(--on-go); background: var(--go); border-color: color-mix(in srgb, var(--go) 70%, white); box-shadow: 0 0 0 3px color-mix(in srgb, var(--go) 32%, transparent), 0 0 20px color-mix(in srgb, var(--go) 65%, transparent); }
+.m-files .file-expand .ic-collapse { display: none; }
+.m-files .file-expand.on .ic-expand { display: none; }
+.m-files .file-expand.on .ic-collapse { display: inline; }
+.m-files .file-expand.on { background: color-mix(in srgb, var(--accent) 24%, transparent); }
+/* The status line at the foot of the tile (no pill that floats over things). One quiet line that always
+   has its place, so nothing moves when it speaks: how many are marked, what the circles did, where a dragged file lands.
+   files.js lets the text rise in with a spring. */
+.m-files { position: relative; }
+.file-status { flex: none; min-height: 1.35em; margin: 0; font-size: 0.82rem; font-weight: 600; letter-spacing: 0.01em; text-align: center; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: 0; }
+/* Enlarging or shrinking the tile: the browser's view transition glides the tile and blends the page around it. */
+::view-transition-group(files-tile) { animation-duration: 0.5s; animation-timing-function: var(--spring-soft); }
+::view-transition-group(files-tile) { border-radius: var(--radius-card); overflow: clip; }
+::view-transition-old(files-tile), ::view-transition-new(files-tile) { mix-blend-mode: normal; }
+.m-files.vt-run { box-shadow: none; }
+.m-files.vt-run::before { opacity: 0; }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: 0.28s; }
+@media (prefers-reduced-motion: reduce) { ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none; } }
+.manager.files-expanded { grid-template-columns: minmax(0, 1fr); }
+.manager.files-expanded .mcol { display: none; }
+.manager.files-expanded .mcol.has-files { display: flex; }
+.manager.files-expanded .mcol.has-files > :not(.m-files) { display: none; }
+.manager.files-expanded .m-files { flex: 1 1 auto; min-height: 0; }
+/* Tree and list scroll apart: the enlarged tile ends at the bottom of the window (--files-top: where
+   it starts, set by files.js), so each side has its own scrolling and a click down in the tree never moves it. */
+.manager.files-expanded .mcol.has-files { height: max(420px, calc(100dvh - var(--files-top, 160px) - 24px)); }
+.manager.files-expanded .file-scroll { max-height: none; }
+@container (min-width: 500px) { .m-files .file-area { display: none; } }
+/* Uploads and lists scroll inside the tile: the tile never grows with the number of files. In the
+   three-column layout it fills the space that is left; stacked it stops at a height of its own. */
+.m-files { min-height: 0; }
+.file-scroll { flex: 1 1 auto; min-height: 0; max-height: min(62vh, 560px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--file-line-hover) transparent; display: flex; flex-direction: column; gap: 6px; padding: 4px 6px 8px; margin: 0 -6px; }
+.file-scroll::-webkit-scrollbar { width: 8px; }
+.file-scroll::-webkit-scrollbar-thumb { border-radius: var(--radius-xs); background: var(--file-line); }
+.file-tabs { position: relative; display: flex; gap: 0; padding: 3px; border-radius: var(--radius-md); border: var(--bw) solid var(--file-line); background: color-mix(in srgb, var(--field) 70%, transparent); box-shadow: var(--inset); -webkit-backdrop-filter: blur(calc(18px * var(--frost))) saturate(1.6); backdrop-filter: blur(calc(18px * var(--frost))) saturate(1.6); }
+.file-thumb { position: absolute; top: 3px; bottom: 3px; left: 0; width: 0; border-radius: var(--radius-sm); pointer-events: none; will-change: transform; background: var(--thumb); box-shadow: 0 6px 16px color-mix(in srgb, var(--accent) 28%, transparent), inset 0 1px 0 var(--highlight); }
+.file-tab { position: relative; z-index: 1; flex: 1 1 0; min-width: 0; display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 36px; padding: 6px; border-radius: var(--radius-sm); border: var(--bw) solid transparent; background: none; box-shadow: none; color: var(--muted); font-size: 0.84rem; font-weight: 600; will-change: transform; transition: color 0.2s, background-color 0.2s; }
+.file-tab svg { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.file-tab-label { display: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@container (min-width: 500px) { .file-tab-label { display: inline; } .file-tab svg { display: none; } }
+.file-tab:hover { transform: none; color: var(--text); }
+.file-tab[aria-selected="true"], .file-tab.seg-over { color: var(--text); }
+.file-tab[aria-selected="true"] { cursor: grab; }
+.file-tabs.seg-dragging, .file-tabs.seg-dragging .file-tab { cursor: grabbing; }
+.file-count { font-size: 0.72rem; font-weight: 700; color: var(--muted); }
+.m-files.dropping .file-tab { background: var(--glass); border-color: var(--glass-border); box-shadow: var(--shadow); -webkit-backdrop-filter: blur(calc(18px * var(--frost))) saturate(1.6); backdrop-filter: blur(calc(18px * var(--frost))) saturate(1.6); color: var(--text); }
+.m-files.dropping .file-tab.hot { border-color: var(--accent); box-shadow: var(--shadow), 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent); }
+.file-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.file-empty { padding: 10px 4px; }
+.file-row, .file-up { position: relative; border: var(--bw) solid var(--file-line); border-radius: var(--radius-sm); background: var(--raise); box-shadow: var(--file-soft); -webkit-backdrop-filter: blur(calc(14px * var(--frost))) saturate(1.5); backdrop-filter: blur(calc(14px * var(--frost))) saturate(1.5); }
+.file-row::before, .file-up::before { content: ""; position: absolute; inset: 0; padding: 1px; border-radius: inherit; background: linear-gradient(135deg, var(--highlight), transparent 38%, transparent 62%, var(--highlight)); -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); mask-composite: exclude; pointer-events: none; opacity: 0.8; transition: opacity 0.2s; }
+.file-row { display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 8px; min-height: 52px; box-sizing: border-box; transition: translate 0.3s var(--spring-hard), scale 0.12s ease-out, box-shadow 0.25s, border-color 0.2s, background-color 0.2s; }
+.file-row:hover { translate: 0 -2px; border-color: var(--file-line-hover); box-shadow: 0 0 0 1px var(--file-line-hover), var(--shadow); background: var(--glass); }
+.file-row:hover::before { opacity: 1; }
+/* The lifted card keeps its old place under the pointer (at the lower edge it jumped up and down):
+   a strip below it fills the 2 px it rose, so the pointer stays on the card. Only the look moves, not the hit area. */
+.file-row::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 0; z-index: -1; }
+/* 17.11.2026 (at the very edge it still went up and down): while lifted, the hit area reaches 4 px past the
+   card on every side, behind its content (z-index -1 inside the card's own stacking context, so buttons still get
+   their clicks). The pointer stays "on" the card wherever it entered. A standard for every card that lifts. */
+.file-row:hover::after { top: -4px; bottom: -4px; left: -4px; right: -4px; height: auto; }
+.file-row:active { scale: 0.985; }
+.file-tile { flex: none; display: grid; place-items: center; width: 38px; height: 38px; border-radius: var(--radius-sm); background: var(--field); border: var(--bw) solid var(--file-line); box-shadow: inset 0 1px 3px color-mix(in srgb, var(--shade) 12%, transparent); color: var(--muted); cursor: pointer; }
+.file-tile svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.file-preview { flex: none; width: 38px; height: 38px; border-radius: var(--radius-sm); object-fit: cover; background: var(--field); border: var(--bw) solid var(--file-line); cursor: pointer; box-shadow: var(--inset); }
+.file-pending { display: block; }
+.file-favicon { object-fit: contain; padding: 9px; }
+.file-text { flex: 1; min-width: 0; color: inherit; text-decoration: none; }
+.file-text .check-title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-text small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.78rem; font-weight: 500; color: var(--muted); }
+.file-uploads { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.file-up { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 2px 8px; padding: 8px 6px 10px 10px; font-size: 0.85rem; font-weight: 600; }
+.file-up-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-up-meta { font-size: 0.78rem; font-weight: 500; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.file-up-x { margin: -4px 0; }
+.file-bar { grid-column: 1 / -1; display: block; height: 5px; margin-right: 4px; border-radius: var(--radius-xs); background: var(--field); box-shadow: inset 0 1px 2px color-mix(in srgb, var(--shade) 20%, transparent); overflow: hidden; }
+.file-bar i { display: block; height: 100%; background: var(--accent); transform: scaleX(0); transform-origin: left; }
+#file-dialog { overflow: visible; }
+/* The viewer: the picture or the player on a big glass sheet, over the dimmed page. */
+/* The big dialogs (reader, viewer) take the whole window (the page behind is blurred anyway).
+   `display: flex` only while open: a closed dialog must stay display: none. */
+.dialog.viewer, .dialog.reader { position: fixed; inset: 0; margin: 0; width: 100vw; height: 100dvh; max-width: none; max-height: none; border-radius: 0; padding: 14px 18px 18px; box-sizing: border-box; }
+.viewer-nav { position: absolute; top: 50%; translate: 0 -50%; z-index: 2; width: 52px; height: 52px; }
+.viewer-nav.prev { left: 16px; }
+.viewer-nav.next { right: 16px; }
+.dialog.viewer[open] { display: flex; flex-direction: column; }
+/* The viewer takes the focus itself when it opens (22.11.2026): before, its first button (download) got it and showed
+   the orange focus ring until "edit" and "cancel" moved the focus away. Tab still reaches every button. */
+.dialog.viewer:focus { outline: none; }
+.viewer-head { flex: none; display: flex; align-items: center; gap: 6px; margin-bottom: 10px; }
+.viewer-head h2 { flex: 1; min-width: 0; margin: 0; font-size: 1.05rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.viewer-body { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.viewer-body img, .viewer-body video { display: block; max-width: 100%; max-height: 100%; min-height: 0; object-fit: contain; border-radius: var(--radius-sm); box-shadow: var(--shadow); }
+.viewer-body audio { width: 100%; }
+/* A PDF in the browser's own viewer (look without downloading): the whole free area of the viewer. */
+.viewer-body .viewer-pdf { display: block; width: 100%; height: 100%; border: 0; border-radius: var(--radius-sm); background: var(--pdf-paper); box-shadow: var(--shadow); }
+/* Code and data in the reader: fixed-width, lines as they are; CSV and TSV as a table that scrolls both ways. */
+.reader-body.code { font-family: var(--font-mono); font-size: 0.84rem; line-height: 1.5; white-space: pre; overflow-wrap: normal; tab-size: 4; }
+.reader-body.sheet table { border-collapse: collapse; font-size: 0.84rem; font-variant-numeric: tabular-nums; }
+.reader-body.sheet th, .reader-body.sheet td { padding: 5px 10px; border: var(--bw) solid var(--file-line, color-mix(in srgb, var(--text) 16%, transparent)); text-align: left; white-space: nowrap; }
+.reader-body.sheet th { position: sticky; top: 0; background: color-mix(in srgb, var(--bg) 92%, var(--accent)); font-weight: 700; }
+/* The reader of a Markdown or text file: almost the whole window, the content as text; the pencil
+   in it switches to a plain editor. The example text of an empty area goes away while files are uploading. */
+.file-uploads:not([hidden]) ~ .file-list .file-empty { display: none; }
+.dialog.reader[open] { display: flex; flex-direction: column; }
+.reader .viewer-head { flex: none; }
+.reader-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 4px 8px 12px; line-height: 1.6; overflow-wrap: anywhere; scrollbar-width: thin; }
+.reader-body > :first-child { margin-top: 0; }
+.reader-body h1, .reader-body h2, .reader-body h3, .reader-body h4 { margin: 1.2em 0 0.4em; letter-spacing: -0.02em; line-height: 1.2; }
+.reader-body h1 { font-size: 1.7rem; } .reader-body h2 { font-size: 1.35rem; } .reader-body h3 { font-size: 1.1rem; } .reader-body h4 { font-size: 1rem; }
+.reader-body p, .reader-body ul, .reader-body ol, .reader-body blockquote, .reader-body pre { margin: 0 0 0.9em; }
+.reader-body p { white-space: pre-line; }
+.reader-body ul, .reader-body ol { padding-left: 1.4em; }
+.reader-body blockquote { padding: 2px 0 2px 12px; border-left: 3px solid var(--file-line-hover); color: var(--muted); }
+.reader-body hr { border: 0; height: 1px; margin: 1.2em 0; background: var(--file-line); }
+.reader-body code { font-family: var(--font-mono); font-size: 0.88em; padding: 1px 5px; border-radius: var(--radius-xs); background: var(--field); box-shadow: var(--inset); }
+.reader-body pre { padding: 10px 12px; border-radius: var(--radius-sm); background: var(--field); overflow: auto; overscroll-behavior: contain; box-shadow: var(--inset); }
+.reader-body pre code { padding: 0; background: none; }
+.reader-body.plain { white-space: pre-wrap; font-family: var(--font-mono); font-size: 0.9rem; }
+.reader-edit { flex: 1; min-height: 0; width: 100%; box-sizing: border-box; padding: 12px; border-radius: var(--radius-sm); border: var(--bw) solid var(--file-line); background: var(--field); color: var(--text); font-family: var(--font-mono); font-size: 0.9rem; line-height: 1.5; resize: none; box-shadow: var(--inset); }
+.reader .actions { flex: none; margin-top: 10px; }
+@media (prefers-reduced-motion: reduce) { .file-row, .file-tab, .file-row::before { transition: none; } .file-row:active { scale: 1; } }
+@media (prefers-reduced-transparency: reduce) {
+  .file-row, .file-up, .file-tabs, .m-files.dropping .file-tab { background: var(--bg); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+
+/* A small note under an answer of the manager chat ("Memory updated"): no bubble, quiet. */
+.chat-msg.note { align-self: flex-start; padding: 0 6px; background: none; border: 0; font-size: 0.78rem; font-weight: 600; color: var(--muted); }
+.chat-msg.note .chat-who { display: none; }
+
+/* Several files dragged out (files.js): the picture under the pointer is a small stack of up to three cards with the
+   count, like the Finder. Solid surfaces, because the browser's drag picture does not show the glass blur. */
+.file-drag-stack { position: fixed; top: -1000px; left: 0; width: 240px; height: 80px; padding-top: 12px; pointer-events: none; }
+.file-drag-card {
+  position: absolute; left: 0; top: 12px; width: 200px; padding: 12px 14px; box-sizing: border-box;
+  font-weight: 600; font-size: 0.9rem; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  background: color-mix(in srgb, var(--bg) 88%, var(--accent)); border: var(--bw) solid var(--glass-border); border-radius: var(--radius-md);
+  box-shadow: 0 10px 24px color-mix(in srgb, var(--shade) 28%, transparent);
+}
+.file-drag-count {
+  position: absolute; left: 190px; top: 2px; min-width: 26px; height: 26px; padding: 0 7px; box-sizing: border-box;
+  display: grid; place-items: center; border-radius: var(--radius-md); font-weight: 700; font-size: 0.85rem;
+  color: var(--on-accent); background: var(--accent); box-shadow: 0 4px 10px color-mix(in srgb, var(--shade-deep) 25%, transparent);
+}
+
+/* No zoom while typing on a phone (app.css): the fields of this page that are smaller elsewhere. */
+@media (pointer: coarse) {
+  .chat-form textarea, .m-select select, .title-menu input, .title-menu textarea, .reader-edit { font-size: max(16px, 1rem); }
+}
+
+/* The role views (rolepage.py, 15.11.2026): the tiles of the Manager view, two columns (now and usage | runs), and
+   "For you" as one column. Only shared tokens and classes, nothing fixed (skins later). */
+body[data-open-view]:not([data-open-view="board"]) .drawer-extra[aria-controls="vault"] { display: none; }
+.manager.role-view { grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); align-items: start; }
+.manager.me-view { grid-template-columns: minmax(0, 1fr); max-width: 980px; }
+.role-view .mtile { min-height: 0; }
+.role-view .mtile header .m-chat-tools { flex-wrap: wrap; }
+.r-scroll { min-height: 0; max-height: 70dvh; overflow-y: auto; overscroll-behavior: contain; padding: 2px 4px 4px; margin: 0 -4px; }
+.r-runs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.r-run { border: var(--bw) solid var(--glass-border); border-radius: var(--radius-lg); background: var(--raise); box-shadow: var(--raise-sh); }
+.r-run > summary {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; align-items: center; padding: 10px 14px;
+  min-height: 44px; cursor: pointer; list-style: none; border-radius: var(--radius-lg);
+}
+.r-run > summary::-webkit-details-marker { display: none; }
+.r-run > summary:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.r-run > summary:focus-visible { outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent); }
+.r-title { font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.r-facts { grid-column: 1 / -1; color: var(--muted); font-size: 0.8rem; }
+.r-result { padding: 2px 10px; border-radius: var(--radius-pill); font-size: 0.75rem; font-weight: 700; color: var(--muted); background: var(--field); white-space: nowrap; box-shadow: var(--inset); }
+.r-result.go { color: var(--on-go); background: var(--go); }
+.r-result.stop { color: var(--on-danger); background: var(--danger); }
+.r-report { margin: 0; padding: 4px 14px 14px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.88rem; line-height: 1.5; }
+.r-now { display: flex; align-items: center; gap: 10px; }
+.r-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--muted); }
+.r-now.running .r-dot { background: var(--go); box-shadow: 0 0 0 4px color-mix(in srgb, var(--go) 25%, transparent); animation: r-pulse 1.6s ease-in-out infinite; }
+@keyframes r-pulse { 50% { opacity: 0.45; } }
+.station-count { margin-left: 8px; min-width: 22px; padding: 0 7px; border-radius: var(--radius-pill); font-size: 0.78rem; font-weight: 700; line-height: 22px; text-align: center; color: var(--accent); background: var(--field); box-shadow: var(--inset); }   /* as quiet as the counts of the columns */
+.me-view header .link.inline { margin-left: 4px; }
+.m-waiting .r-scroll { max-height: none; }
+/* "For you" (todos.py): the rows of the regular checks; done ones are quiet, with the note below. */
+.card-btn.yes:hover { color: var(--go); }
+.todo-head { margin: 14px 6px 2px; font-size: 0.8rem; font-weight: 700; color: var(--muted); }
+.todo-row.done .check-title { color: var(--muted); }
+.todo-note { display: block; margin-top: 4px; font-size: 0.86rem; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.me-view .check-list { max-height: none; }
+@media (max-width: 1100px) { .manager.role-view { grid-template-columns: 1fr; } .r-scroll { max-height: none; } }
+@media (prefers-reduced-motion: reduce) { .r-now.running .r-dot { animation: none; } }
+
+/* ===== Status tile: how work is going, how far the project is, the numbers (status.py) ===== */
+.status-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.status-line small { color: var(--muted); font-size: 0.8rem; }
+.status-progress { display: flex; align-items: center; gap: 10px; margin-top: 8px; font-size: 0.82rem; color: var(--muted); }
+.status-progress span { white-space: nowrap; }
+.status-progress progress { flex: 1; min-width: 0; height: 8px; border: 0; border-radius: var(--radius-pill); overflow: hidden; appearance: none; -webkit-appearance: none; background: var(--field); box-shadow: var(--inset); }
+.status-progress progress::-webkit-progress-bar { background: var(--field); box-shadow: var(--inset); }
+.status-progress progress::-webkit-progress-value { border-radius: var(--radius-pill); background: var(--accent); }
+.status-progress progress::-moz-progress-bar { border-radius: var(--radius-pill); background: var(--accent); }
+/* Compact: the four numbers in one row, each its number over its word. */
+.status-facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px 10px; margin: 8px 0 0; }
+.status-facts div { display: flex; flex-direction: column-reverse; align-items: flex-start; gap: 0; min-width: 0; }
+.status-facts dt { color: var(--muted); font-size: 0.72rem; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.status-facts dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+.status-reasons { margin: 8px 0 0; padding-left: 18px; font-size: 0.85rem; font-weight: 600; }
+.status-extra { margin-top: 6px; font-size: 0.8rem; }
+/* The written status of the AI (statusnote.py, 17.11.2026): headline in bold above, one or two sentences below. The
+   round arrow asks for a new one; what the hub answers stands in the quiet line at the foot (fixed place, empty = no
+   height). */
+.status-note { margin-top: 10px; padding-top: 8px; border-top: var(--bw) solid var(--file-line); font-size: 0.9rem; line-height: 1.45; overflow-wrap: anywhere; }
+.status-line strong { overflow-wrap: anywhere; }
+.m-status header .status-again { flex: none; }
+/* While a new written status is on its way, its arrow turns (status.js, 22.11.2026). */
+.status-again.spinning svg { animation: status-spin 1.1s linear infinite; }
+@keyframes status-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .status-again.spinning svg { animation: none; opacity: 0.6; } }
+
+/* ===== Devices (second round): one design with the files ===== */
+/* The tile: rows are the glass cards of the files (.file-row), with the same lines and soft shadow. The list keeps
+   room around the cards so lifting and the shadow are never cut off by the tile (they were). */
+.m-devices, .device-window { --file-line: color-mix(in srgb, var(--text) 16%, transparent); --file-line-hover: color-mix(in srgb, var(--text) 40%, transparent); --file-soft: 0 4px 14px color-mix(in srgb, var(--text) 9%, transparent), 0 1px 2px color-mix(in srgb, var(--text) 10%, transparent); }
+.mtile.m-devices { container-type: inline-size; }
+.device-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin: -8px -14px -10px; padding: 10px 14px 18px; gap: 8px; }
+.device-row { flex-shrink: 0; cursor: pointer; display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; align-items: center; column-gap: 14px; padding: 9px 12px 9px 9px; min-height: 74px; }
+.device-row:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.device-row.hot { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent), var(--shadow); }
+.device-tile { width: 56px; height: 56px; border-radius: var(--radius-md); color: var(--accent); overflow: hidden; cursor: inherit; }
+.device-tile svg { width: 32px; height: 32px; stroke-width: 1.7; }
+.dev-picture { width: 100%; height: 100%; object-fit: cover; display: block; }
+.dev-text { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.dev-name { display: flex; align-items: center; gap: 8px; min-width: 0; font-weight: 650; }
+.dev-name-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dev-text small { color: var(--muted); font-size: 0.8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dev-buttons { display: flex; gap: 8px; }
+/* A narrow tile (the left column): the picture is a square over the full height of the card, from
+   its top to its bottom; next to it name and kind on top and the three buttons spread evenly below, both edges
+   lined up with the picture. */
+@container (max-width: 440px) {
+  .device-row { grid-template-columns: 80px minmax(0, 1fr); grid-template-rows: 1fr auto; column-gap: 14px; row-gap: 6px; align-items: stretch; padding: 9px 12px 9px 9px; }
+  .device-row .device-tile { grid-row: 1 / span 2; width: 80px; height: 80px; border-radius: var(--radius-md); align-self: center; }
+  .device-row .device-tile svg { width: 42px; height: 42px; }
+  .device-row .dev-text { justify-content: center; }
+  .device-row .dev-buttons { grid-column: 2; justify-content: space-between; }
+}
+/* LED: green on, red off, white while it restarts, shuts down or installs; no colour while unknown. */
+.dev-led { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--field); box-shadow: inset 0 0 0 1px var(--glass-border); }
+.dev-led.led-on { background: var(--go); box-shadow: 0 0 8px color-mix(in srgb, var(--go) 70%, transparent); }
+.dev-led.led-off { background: var(--danger); box-shadow: 0 0 8px color-mix(in srgb, var(--danger) 60%, transparent); }
+.dev-led.led-busy { background: var(--led-white); box-shadow: 0 0 10px color-mix(in srgb, var(--led-white) 85%, transparent), inset 0 0 0 1px color-mix(in srgb, var(--text) 15%, transparent); animation: dev-pulse 1.6s ease-in-out infinite; }
+@keyframes dev-pulse { 50% { opacity: 0.55; } }
+/* The three buttons share the glass of the small round controls (app.css, "one design"); 36 px like the plus. */
+.icon-button.dev-btn { position: relative; width: 36px; height: 36px; min-width: 36px; min-height: 36px; color: var(--text); }
+.icon-button.dev-btn::after { content: ""; position: absolute; inset: -4px; border-radius: 50%; }   /* 44 px to touch */
+.icon-button.dev-btn svg { width: 18px; height: 18px; }
+.icon-button.dev-btn:disabled { opacity: 0.38; cursor: default; transform: none; border-color: var(--glass-border); }
+.icon-button.dev-btn.working svg { animation: dev-pulse 1.2s ease-in-out infinite; }
+.icon-button.dev-btn.wake { color: var(--go); }
+.icon-button.dev-btn.flash-go { color: var(--on-go); background: var(--go); border-color: transparent; box-shadow: 0 0 0 2px color-mix(in srgb, var(--go) 55%, transparent), 0 0 18px color-mix(in srgb, var(--go) 55%, transparent); }
+.icon-button.dev-btn.flash-stop { color: var(--on-danger); background: var(--danger); border-color: transparent; box-shadow: 0 0 0 2px color-mix(in srgb, var(--danger) 55%, transparent), 0 0 18px color-mix(in srgb, var(--danger) 45%, transparent); }
+.icon-button.dev-btn { transition: background-color 0.35s, box-shadow 0.35s, color 0.35s, border-color 0.2s, transform 0.3s var(--spring); }
+.dev-dot { position: absolute; top: 2px; right: 2px; width: 8px; height: 8px; border-radius: 50%; background: var(--go); box-shadow: 0 0 0 2px var(--bg); display: none; }
+.has-updates .dev-btn[data-btn="update"] .dev-dot { display: block; }   /* found updates: the next press installs them */
+.dev-say.on, .dw-status.on { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .dev-led.led-busy, .icon-button.dev-btn.working svg { animation: none; } .icon-button.dev-btn { transition: none; } }
+.device-key { font-family: var(--font-mono); font-size: 0.85rem; min-height: 90px; resize: vertical; }
+@media (pointer: coarse) { .device-key { font-size: 16px; } }
+.check-line { display: flex; align-items: center; gap: 10px; min-height: 36px; margin: 0; font-weight: 500; }
+.check-line input[type="checkbox"] { flex: none; width: 20px; height: 20px; min-height: 0; margin: 0; padding: 0; accent-color: var(--accent); box-shadow: none; }
+.dev-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+.dev-pair-small { grid-template-columns: 1.6fr 0.7fr; }
+@media (max-width: 520px) { .dev-pair, .dev-pair-small { grid-template-columns: 1fr; } }
+.dialog.device-dialog { max-width: 520px; }
+
+/* "Waiting for you": what the manager asks to do on a device, answered right here (yes in green, no in red). */
+.dev-asks { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.dev-ask { display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 12px; border-radius: var(--radius-sm); border: var(--bw) solid var(--file-line, color-mix(in srgb, var(--text) 16%, transparent)); background: var(--raise); box-shadow: var(--raise-sh); }
+.dev-ask-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.dev-ask-text small { color: var(--muted); font-size: 0.82rem; overflow-wrap: anywhere; }
+.dev-ask-btns { display: flex; gap: 4px; }
+.dev-ask .card-btn.yes:hover { color: var(--go); }
+.dev-ask .card-btn.no:hover { color: var(--danger); }
+
+/* ===== The device window: a sheet over the whole window like the file viewer ===== */
+.dialog.device-window { position: fixed; inset: 0; margin: 0; width: 100vw; height: 100dvh; max-width: none; max-height: none; border-radius: 0; padding: 16px 20px 20px; box-sizing: border-box; }
+.dialog.device-window[open] { display: flex; flex-direction: column; }
+.dw-sheet { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 16px; }
+.dw-head { display: flex; align-items: center; gap: 14px; }
+.dw-pic { width: 60px; height: 60px; border-radius: var(--radius-md); }
+.dw-pic svg { width: 34px; height: 34px; }
+.dw-title-box { flex: 1; min-width: 0; }
+.dw-title-box h2 { margin: 0; font-size: 1.5rem; letter-spacing: -0.02em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; outline: none; }
+.dw-sub { display: flex; align-items: center; gap: 8px; margin: 4px 0 0; color: var(--muted); font-size: 0.88rem; font-weight: 600; }
+.dw-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(300px, 380px) minmax(0, 1fr); gap: 24px; }
+.dw-side { min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 14px; margin: -6px -10px; padding: 6px 10px 24px; }
+/* Cards of the left side: the quiet glass of the file rows, one card per topic. */
+.dw-card { position: relative; padding: 14px 16px; border-radius: var(--radius-lg); border: var(--bw) solid var(--file-line); background: var(--raise); box-shadow: var(--file-soft); }
+.dw-card-head { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+.dw-card-head h3 { flex: 1; margin: 0; font-size: 1rem; }
+.dw-card-head .card-btn { margin-right: -6px; }
+/* The three actions large on top: the device is set up, so working with it comes first. */
+.dw-actions { display: grid; grid-template-columns: repeat(3, 1fr); justify-items: center; gap: 10px; padding: 18px 16px 12px; }
+.icon-button.dev-btn.big { width: 56px; height: 56px; min-width: 56px; min-height: 56px; }
+.icon-button.dev-btn.big svg { width: 24px; height: 24px; }
+.dw-actions .dev-cap { margin-top: -4px; font-size: 0.75rem; font-weight: 600; color: var(--muted); }
+.dw-actions { grid-auto-flow: row; }
+.dw-say { grid-column: 1 / -1; min-height: 1.35em; margin: 2px 0 0; font-size: 0.82rem; font-weight: 600; color: var(--muted); text-align: center; }
+.dw-setup-card { display: flex; flex-direction: column; gap: 10px; border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+.dw-setup-card p { margin: 0; font-weight: 600; }
+.dw-setup-card .primary { margin-top: 0; min-height: 46px; }
+.dw-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 7px 14px; margin: 0; font-size: 0.9rem; }
+.dw-facts dt { color: var(--muted); }
+.dw-facts dd { margin: 0; overflow-wrap: anywhere; font-weight: 600; }
+.dw-facts dd.muted-value { color: var(--muted); font-weight: 500; }
+#dw-form label { margin-top: 10px; }
+#dw-form .actions { margin-top: 14px; }
+.dw-hint { margin: 6px 0 0; font-size: 0.85rem; color: var(--muted); }
+.dw-public { position: relative; margin-top: 10px; padding: 10px 46px 10px 12px; border-radius: var(--radius-md); background: var(--field); border: var(--bw) solid var(--glass-border); box-shadow: var(--inset); }
+.dw-public code, .setup-cmd code, .wiz-fp { display: block; font-family: var(--font-mono); font-size: 0.78rem; line-height: 1.45; overflow-wrap: anywhere; white-space: pre-wrap; user-select: all; }
+.dw-public .copy-btn, .setup-cmd .copy-btn, .chat-code .copy-btn { position: absolute; top: 5px; right: 5px; }
+.dw-links { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 8px; }
+.dw-links .link, .dw-hint .link { min-height: 36px; margin: 0; }
+.dw-ai { display: flex; flex-direction: column; }
+.danger-link { align-self: flex-start; margin-top: 4px; color: var(--danger); }
+.danger-link:hover { color: var(--danger); }
+/* The right side: the segment slider of the file tile, then the work; the status line at the foot. */
+.dw-work { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
+.dw-work-head { display: flex; align-items: center; gap: 8px; }
+.dw-tabs { flex: 1; max-width: 560px; }
+.dw-tabs .file-tab, .dw-sources .file-tab { display: inline-flex; align-items: center; justify-content: center; gap: 7px; }
+.dw-tabs .file-tab-label, .dw-sources .file-tab-label { display: inline; }
+.dw-tabs .file-tab svg { display: inline; width: 17px; height: 17px; }
+@media (max-width: 640px) { .dw-tabs .file-tab-label { display: none; } }
+.dw-connect { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; padding: 24px; border-radius: var(--radius-lg); border: 1px dashed var(--file-line); }
+.dw-connect p { margin: 0; max-width: 420px; color: var(--muted); }
+.dw-connect form { display: flex; align-items: center; gap: 10px; width: min(420px, 100%); }
+.dw-connect input { flex: 1; margin: 0; }
+.dw-connect .pw-row { margin: 0; }   /* no margin of its own: field, eye and button share one top and one bottom edge */
+.dw-connect .primary { width: auto; margin: 0; height: 50px; min-height: 50px; padding: 0 22px; font-size: 1rem; }   /* as high as the password field and the eye */
+.dw-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+/* The terminal: --term-bg and --term-fg are design variables (a later skin may change them). */
+:root { --term-bg: #1b1410; --term-fg: #f6e6d8; --led-white: #fff8f0; }
+/* The terminal of a device: one palette per kind of system, chosen by the device's system (devshell.js). bg, fg, cursor and
+   selection, then the 16 ANSI colours in their usual order. A skin may replace any of them (NORMEN.md N-16). */
+:root { --font-term: "Hub Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --term-windows-bg: #0c0c0c; --term-windows-fg: #cccccc; --term-windows-cursor: #ffffff; --term-windows-select: #264f78; --term-windows-0: #0c0c0c; --term-windows-1: #c50f1f; --term-windows-2: #13a10e; --term-windows-3: #c19c00; --term-windows-4: #0037da; --term-windows-5: #881798; --term-windows-6: #3a96dd; --term-windows-7: #cccccc; --term-windows-8: #767676; --term-windows-9: #e74856; --term-windows-10: #16c60c; --term-windows-11: #f9f1a5; --term-windows-12: #3b78ff; --term-windows-13: #b4009e; --term-windows-14: #61d6d6; --term-windows-15: #f2f2f2;
+  --term-macos-bg: #000000; --term-macos-fg: #f2f2f2; --term-macos-cursor: #c7c7c7; --term-macos-select: #3b4a6b; --term-macos-0: #000000; --term-macos-1: #990000; --term-macos-2: #00a600; --term-macos-3: #999900; --term-macos-4: #0000b2; --term-macos-5: #b200b2; --term-macos-6: #00a6b2; --term-macos-7: #bfbfbf; --term-macos-8: #666666; --term-macos-9: #e50000; --term-macos-10: #00d900; --term-macos-11: #e5e500; --term-macos-12: #0000ff; --term-macos-13: #e500e5; --term-macos-14: #00e5e5; --term-macos-15: #e5e5e5;
+  --term-linux-bg: #151515; --term-linux-fg: #d3d7cf; --term-linux-cursor: #d3d7cf; --term-linux-select: #34475f; --term-linux-0: #2e3436; --term-linux-1: #cc0000; --term-linux-2: #4e9a06; --term-linux-3: #c4a000; --term-linux-4: #3465a4; --term-linux-5: #75507b; --term-linux-6: #06989a; --term-linux-7: #d3d7cf; --term-linux-8: #555753; --term-linux-9: #ef2929; --term-linux-10: #8ae234; --term-linux-11: #fce94f; --term-linux-12: #729fcf; --term-linux-13: #ad7fa8; --term-linux-14: #34e2e2; --term-linux-15: #eeeeec; }
+@font-face { font-family: "Hub Mono"; src: url("/static/jetbrains-mono-400.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: "Hub Mono"; src: url("/static/jetbrains-mono-700.woff2") format("woff2"); font-weight: 700; font-style: normal; font-display: swap; }
+.dw-term { position: relative; flex: 1; min-height: 360px; border-radius: var(--radius-lg); background: var(--term-linux-bg); overflow: hidden; box-shadow: inset 0 1px 3px color-mix(in srgb, var(--shade-deep) 30%, transparent); }
+.dw-term[data-term="windows"] { background: var(--term-windows-bg); }
+.dw-term[data-term="macos"] { background: var(--term-macos-bg); }
+/* The terminal is exactly as high as its rows, at the bottom of its box like a real one: the last line is never cut, the
+   space that is left over sits above it. It lies over the box instead of in it, so its rows never change the box's
+   size: the box alone follows the window, and every change of it fits the terminal anew (full-screen programs keep
+   their first line). The inner space belongs to the terminal itself, because fitting it to the box counts the
+   terminal's own padding but not the box's. */
+.dw-term .xterm { position: absolute; left: 0; right: 0; bottom: 0; padding: 10px; }
+/* Files: the explorer of the file tile (path line, tree, columns, glass rows; rules shared above); the panel is its own
+   container, so a narrow window drops the tree and the date like the tile does. */
+.dw-files-head { display: flex; align-items: center; gap: 8px; }
+.dw-files-head .file-crumbs { flex: 1; min-width: 0; }
+.dw-upload { display: inline-grid; place-items: center; box-sizing: border-box; margin: 0; padding: 0; cursor: pointer; }
+.file-crumbs .dw-path { flex: 1; min-width: 0; min-height: 28px; margin: 0; padding: 0 10px; border: 0; border-radius: var(--radius-sm); background: none; box-shadow: none; font-family: var(--font-mono); font-size: 0.8rem; color: var(--text); }
+.dw-explorer { container-type: inline-size; }
+.dw-explorer .file-scroll { max-height: none; }
+.dw-explorer .file-body.dropping .file-scroll { border-radius: var(--radius-lg); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 40%, transparent); }
+.dw-inline { flex: 1; min-width: 0; }
+.dw-editor { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+.dw-editor-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.82rem; color: var(--muted); }
+.dw-editor .dw-files-head > button { min-height: 40px; padding: 0 16px; }
+.dw-editor .dw-files-head > .primary { width: auto; margin: 0; }
+.dw-editor textarea { flex: 1; min-height: 240px; font-family: var(--font-mono); font-size: 0.85rem; resize: none; }
+.dw-sources { width: 220px; }
+.dw-log { flex: 1; min-height: 240px; margin: 0; padding: 12px; overflow: auto; overscroll-behavior: contain; border-radius: var(--radius-lg); background: var(--term-bg); color: var(--term-fg); font-size: 0.78rem; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.dw-history { list-style: none; margin: 0; padding: 4px; overflow-y: auto; overscroll-behavior: contain; flex: 1; min-height: 0; border-radius: var(--radius-lg); border: var(--bw) solid var(--file-line); background: color-mix(in srgb, var(--glass) 40%, transparent); }
+.dw-history li { padding: 9px 10px; border-bottom: var(--bw) solid var(--file-line); }
+.dw-history li:last-child { border-bottom: 0; }
+.dw-history strong { display: block; font-size: 0.92rem; }
+.dw-history small { color: var(--muted); font-size: 0.8rem; overflow-wrap: anywhere; }
+.dw-status { margin-top: -2px; }
+@media (pointer: coarse) { .dw-side input, .dw-connect input, .file-crumbs .dw-path, .dw-editor textarea, .dw-inline, .wiz-step input { font-size: 16px; } }
+@media (max-width: 900px) {
+  .dw-body { display: flex; flex-direction: column; overflow-y: auto; overscroll-behavior: contain; }
+  .dw-side { flex: none; overflow: visible; margin: 0; padding: 0; }
+  .dw-work { min-height: 75dvh; }
+}
+
+/* ===== The setup assistant: one step at a time ===== */
+.dialog.device-wizard { max-width: 640px; overflow: visible; }
+/* With a connection the assistant gets taller and squarer: the steps on the left, the device's shell on the right. */
+.dialog.device-wizard.wiz-split { max-width: 1040px; }
+.wiz-split .wiz-body { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 22px; align-items: stretch; }
+.wiz-split .wiz-main { min-height: 440px; display: flex; flex-direction: column; }
+.wiz-split .wiz-nav { margin-top: auto; }
+.wiz-side { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.wiz-side h3 { margin: 0; font-size: 1.1rem; }
+.wiz-side .dw-term { flex: 1; min-height: 340px; }
+.wiz-use-new { margin-top: 12px; }
+.wiz-side-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+/* The tips of the console: a whole view like the assistant, head fixed, only the sections scroll. */
+.dialog.device-tips { max-width: 980px; max-height: calc(100dvh - 32px); }
+.dialog.device-tips[open] { display: flex; flex-direction: column; }
+.tips-body { overflow: auto; overscroll-behavior: contain; display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 20px 32px; margin-top: 4px; padding-right: 4px; }
+.tips-section h3 { margin: 0 0 6px; font-size: 1rem; }
+.tips-section dl { margin: 0; }
+.tips-row { display: grid; grid-template-columns: 168px minmax(0, 1fr); gap: 12px; align-items: baseline; padding: 7px 0; border-top: var(--bw) solid var(--glass-border); }
+.tips-row dt { font-weight: 600; }
+.tips-row .chord { display: inline-block; white-space: nowrap; }
+.tips-row dd { margin: 0; color: var(--muted); line-height: 1.4; }
+.tips-row kbd { display: inline-block; min-width: 24px; padding: 1px 7px; margin-right: 2px; text-align: center; font-family: var(--font-mono); font-size: 0.8rem; border-radius: var(--radius-sm); border: var(--bw) solid var(--glass-border); background: var(--field); box-shadow: var(--inset); }
+.tips-row code { font-family: var(--font-mono); font-size: 0.84rem; overflow-wrap: anywhere; }
+@media (max-width: 640px) { .tips-row { grid-template-columns: 1fr; gap: 2px; } }
+.setup-cmd.has-adopt { padding-right: 82px; }
+.setup-cmd .adopt-btn { position: absolute; top: 5px; right: 41px; }
+@media (max-width: 860px) { .dialog.device-wizard.wiz-split { max-width: 640px; } .wiz-split .wiz-body { grid-template-columns: 1fr; } .wiz-split .wiz-main { min-height: 0; } }   /* visible: the hidden list of the select would make it scroll */
+.wiz-head { display: flex; align-items: center; gap: 10px; }
+.wiz-head h2 { flex: 1; margin: 0; outline: none; }
+.wiz-progress { display: flex; align-items: center; gap: 12px; margin: 10px 0 18px; }
+.wiz-dots { display: flex; gap: 6px; list-style: none; margin: 0; padding: 0; }
+.wiz-dots li { width: 8px; height: 8px; border-radius: 50%; background: var(--field); box-shadow: inset 0 0 0 1px var(--glass-border); transition: transform 0.3s var(--spring); }
+.wiz-dots li.done { background: color-mix(in srgb, var(--accent) 55%, var(--field)); }
+.wiz-dots li.now { background: var(--accent); transform: scale(1.3); }
+.wiz-count { font-size: 0.82rem; font-weight: 600; color: var(--muted); }
+.wiz-step h3 { margin: 0 0 6px; font-size: 1.1rem; }
+.wiz-text { margin: 0 0 12px; color: var(--muted); line-height: 1.45; }
+.wiz-actions { display: flex; gap: 10px; margin: 6px 0; }
+.wiz-actions .primary, .wiz-actions button { width: auto; margin: 0; min-height: 46px; padding: 0 20px; }
+.wiz-state { min-height: 1.35em; margin: 6px 0; font-weight: 600; }
+.wiz-fp { padding: 10px 12px; border-radius: var(--radius-md); background: var(--field); border: var(--bw) solid var(--glass-border); box-shadow: var(--inset); }
+.setup-cmd { position: relative; margin: 8px 0; padding: 10px 46px 10px 12px; border-radius: var(--radius-md); background: var(--field); border: var(--bw) solid var(--glass-border); box-shadow: var(--inset); }
+.wiz-inline { display: flex; gap: 10px; align-items: center; }
+.wiz-inline input { flex: 1; margin: 0; }
+.wiz-inline button { min-height: 46px; padding: 0 18px; }
+.wiz-inline .primary { width: auto; flex: none; margin: 0; }
+.wiz-ways, .wiz-routes { margin: 4px 0 14px; }
+.wiz-ways .file-tab-label, .wiz-routes .file-tab-label { display: inline; }
+.wiz-route .setup-cmd code { max-height: 9em; overflow: auto; overscroll-behavior: contain; }
+.wiz-way textarea { margin: 0 0 10px; }
+.wiz-nav { margin-top: 20px; }
+@media (prefers-reduced-motion: reduce) { .wiz-dots li { transition: none; } }
+
+/* --- One folder tree and labels in the file tile (`file-tags`; DESIGN.md "Kachel Dateien").
+   "All" goes folder by folder: the path line has the look of the tabs (field with an inner shadow and blur), the
+   open step is the same glass streak with its glow, the back arrow leads out. A label tab is a flat list with the
+   folder under each name. Enlarged tile: the explorer, the tree of folders on the left (each one opened on its own),
+   the path and the columns on the right; tree and list scroll apart. */
+.file-tree .tree-place.hot, .file-crumbs .hot, .file-row.folder.hot { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent), 0 6px 16px color-mix(in srgb, var(--accent) 28%, transparent); background: color-mix(in srgb, var(--accent) 24%, var(--glass)); }
+/* A folder that takes what is dragged over it: its icon pops up (only the icon moves, the row keeps its place under the
+   pointer). Held there a moment, the folder opens (devwin.js, springTo). */
+.file-tree .tree-place svg, .file-row.folder .file-tile svg { transition: transform 0.3s var(--spring); }
+.file-tree .tree-place.hot svg, .file-row.folder.hot .file-tile svg { transform: scale(1.25); }
+@media (prefers-reduced-motion: reduce) { .file-tree .tree-place svg, .file-row.folder .file-tile svg { transition: none; } }
+.file-row.folder .file-tile { color: var(--accent); }
+.file-row.folder .file-text { cursor: pointer; }
+.file-where { display: none; }
+.file-list.flat .file-where { display: inline; }
+.file-size, .file-time, .file-place, .file-cols { display: none; }
+.file-body { flex: 1 1 auto; min-height: 0; display: flex; gap: 14px; }
+.file-tree { display: none; }
+.file-main { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+.file-crumbs { flex: none; display: flex; align-items: center; gap: 2px; overflow-x: auto; overscroll-behavior: contain; scrollbar-width: none; padding: 3px; border-radius: var(--radius-md); border: var(--bw) solid var(--file-line); background: color-mix(in srgb, var(--field) 70%, transparent); box-shadow: var(--inset); -webkit-backdrop-filter: blur(calc(18px * var(--frost))) saturate(1.6); backdrop-filter: blur(calc(18px * var(--frost))) saturate(1.6); }
+.file-crumbs::-webkit-scrollbar { display: none; }
+.file-crumbs button { flex: none; min-height: 28px; padding: 0 10px; border-radius: var(--radius-sm); background: none; border: 0; box-shadow: none; font-size: 0.8rem; font-weight: 600; color: var(--muted); transition: color 0.2s; }
+.file-crumbs button:hover { color: var(--text); transform: none; }
+.file-crumbs button[aria-current], .file-tree .tree-place[aria-current] { color: var(--text); background: var(--thumb); box-shadow: 0 6px 16px color-mix(in srgb, var(--accent) 28%, transparent), inset 0 1px 0 var(--highlight); }
+.file-crumbs button + button:not(.file-up-level)::before { content: "›"; margin-right: 7px; color: var(--muted); }
+.file-crumbs .file-up-level + button:not(.file-up-level)::before { content: none; }   /* nothing between arrow and root */
+.file-crumbs .file-up-level { display: grid; place-items: center; width: 30px; padding: 0; }
+.file-crumbs svg, .file-tree svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.folder-empty { padding: 10px 4px; }
+
+/* the explorer */
+/* Only in the explorer: "New folder" and "Structure folders automatically". The
+   small tile has no room for them; the other circles close up, and the view transition of the tile glides them. */
+.m-files .file-full-only { display: none; }
+.manager.files-expanded .m-files .file-full-only { display: inline-flex; }
+:is(.manager.files-expanded, .dw-explorer) .file-tree { display: block; flex: 0 0 clamp(200px, 22%, 280px); min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; padding: 6px; border-radius: var(--radius-lg); border: var(--bw) solid var(--file-line); background: color-mix(in srgb, var(--glass) 40%, transparent); }
+.file-tree ul { list-style: none; margin: 0; padding: 0; }
+.file-tree .tree-line { display: flex; align-items: center; gap: 2px; padding-left: calc(var(--depth, 0) * 16px); }
+.file-tree .tree-place { display: flex; flex: 1; min-width: 0; align-items: center; justify-content: flex-start; gap: 8px; min-height: 34px; padding: 0 8px; border-radius: var(--radius-sm); border: 0; background: none; box-shadow: none; color: var(--text); font-size: 0.86rem; font-weight: 600; text-align: left; }
+.file-tree .tree-place:hover:not([aria-current]) { transform: none; background: linear-gradient(180deg, color-mix(in srgb, var(--shine) 14%, transparent), transparent 70%), color-mix(in srgb, var(--glass) 85%, transparent); box-shadow: inset 0 1px 0 var(--highlight), 0 2px 8px color-mix(in srgb, var(--shade) 12%, transparent); }
+.file-tree .tree-place span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-tree .tree-place svg { flex: none; color: var(--muted); }
+.file-tree .tree-folder svg { color: var(--accent); }
+.file-tree .tree-toggle { flex: none; display: grid; place-items: center; width: 22px; height: 22px; min-height: 0; padding: 0; border-radius: var(--radius-sm); border: 0; background: none; box-shadow: none; color: var(--muted); }
+.file-tree .tree-toggle:hover:not(:disabled) { transform: none; color: var(--text); background: var(--raise); box-shadow: var(--raise-sh); }
+.file-tree .tree-toggle:disabled { cursor: default; opacity: 1; }
+.file-tree .tree-toggle svg { width: 14px; height: 14px; transition: transform 0.25s var(--spring-soft); }
+.file-tree .tree-toggle.open svg { transform: rotate(90deg); }
+@media (prefers-reduced-motion: reduce) { .file-tree .tree-toggle svg { transition: none; } }
+/* The explorer (`file-sections`): no tabs, the path line on top; the tree has "All" and one section
+   per label, each with a line of space above. Where the tile is too narrow for the tree, the tabs come back. */
+.file-tree .tree-area + .tree-area { margin-top: 6px; padding-top: 6px; border-top: var(--bw) solid var(--file-line); }
+.file-tree .tree-section { font-weight: 700; }
+.file-tree .tree-section svg { color: var(--muted); }
+@container (min-width: 641px) { .manager.files-expanded .file-tabs { display: none; } }
+:is(.manager.files-expanded, .dw-explorer) .file-cols { display: flex; align-items: center; gap: 10px; padding: 0 8px 0 58px; font-size: 0.72rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+:is(.manager.files-expanded, .dw-explorer) .file-cols span:first-child { flex: 1; }
+:is(.manager.files-expanded, .dw-explorer) .file-cols span:nth-child(3) { width: 90px; text-align: right; }
+:is(.manager.files-expanded, .dw-explorer) .file-cols span:nth-child(4) { width: 100px; margin-right: 84px; text-align: right; }
+:is(.manager.files-expanded, .dw-explorer) .file-row { min-height: 46px; padding-top: 3px; padding-bottom: 3px; }
+:is(.manager.files-expanded, .dw-explorer) .file-text small { display: none; }
+/* A label tab in the explorer: the folder of each file as a column instead of under the name. */
+.manager.files-expanded .m-files.flat-view .file-cols .col-place, .manager.files-expanded .file-list.flat .file-place { display: block; flex: 0 0 clamp(120px, 24%, 260px); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 0.8rem; }
+.file-cols .col-place { display: none; }
+:is(.manager.files-expanded, .dw-explorer) .file-size, :is(.manager.files-expanded, .dw-explorer) .file-time { display: block; flex: none; color: var(--muted); font-size: 0.8rem; white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
+:is(.manager.files-expanded, .dw-explorer) .file-size { width: 90px; }
+:is(.manager.files-expanded, .dw-explorer) .file-time { width: 100px; }
+:is(.manager.files-expanded, .dw-explorer) .file-tile, :is(.manager.files-expanded, .dw-explorer) .file-preview { width: 34px; height: 34px; }
+@container (max-width: 640px) {
+  :is(.manager.files-expanded, .dw-explorer) .file-tree { display: none; }
+  :is(.manager.files-expanded, .dw-explorer) .file-time, :is(.manager.files-expanded, .dw-explorer) .file-cols span:nth-child(4) { display: none; }
+  :is(.manager.files-expanded, .dw-explorer) .file-cols span:nth-child(3) { margin-right: 84px; }
+}
+
+/* Structure the folders automatically (filetidy.js): the switch with its "i", then the new tree, which scrolls inside
+   the dialog. Moved rows and new folders get the accent and a small word, so it does not hang on the colour alone. */
+.tidy-switch { display: flex; align-items: center; gap: 6px; }
+.tidy-working { display: flex; align-items: center; gap: 4px; margin: 0; min-height: 36px; }
+.tidy-note { margin: 0 0 6px; }
+.tidy-summary { margin: 0 0 8px; font-weight: 600; }
+.tidy-tree { list-style: none; margin: 0; padding: 6px; max-height: min(52vh, 440px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; border-radius: var(--radius-lg); border: var(--bw) solid color-mix(in srgb, var(--text) 16%, transparent); background: color-mix(in srgb, var(--glass) 40%, transparent); }
+.tidy-tree:empty { display: none; }
+.tidy-row { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 8px 0 calc(8px + var(--depth, 0) * 16px); border-radius: var(--radius-sm); font-size: 0.86rem; }
+.tidy-row svg { flex: none; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; color: var(--muted); }
+.tidy-row.tidy-folder svg { color: var(--accent); }
+.tidy-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tidy-row.changed { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.tidy-tag { flex: none; padding: 1px 7px; border-radius: var(--radius-pill); font-size: 0.7rem; font-weight: 700; color: var(--text); background: color-mix(in srgb, var(--accent) 30%, transparent); }
+
+/* "Waiting for you" (decide and answer right here). Each entry: who asks or which task, the text,
+   the suggested answers as quiet pills, a field of its own and the decision as pills (the stronger one on the right). */
+.w-items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 14px; }
+.w-item { display: flex; flex-direction: column; gap: 10px; padding: 18px 20px; overflow-wrap: anywhere; border-radius: var(--radius-xl); border: var(--bw) solid var(--glass-border); background: var(--raise); box-shadow: var(--raise-sh); }
+.w-who { font-size: 0.8rem; font-weight: 700; color: var(--accent); }
+.w-text { margin: 0; font-weight: 600; line-height: 1.5; white-space: pre-line; }
+.w-head { display: flex; align-items: center; gap: 8px; }
+.w-title { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.w-options { display: flex; flex-wrap: wrap; gap: 6px; }
+.w-reply { display: flex; align-items: center; gap: 6px; }
+.w-reply .w-input { flex: 1; min-width: 0; min-height: 40px; margin: 0; padding: 0 14px; font-size: 0.92rem; border-radius: var(--radius-pill); }
+.w-btns { display: flex; gap: 6px; flex: none; }
+.w-task .w-reply { flex-wrap: wrap; justify-content: flex-end; }   /* the remark gets the whole width, the pills below */
+.w-task .w-reply .w-input { flex: 1 0 100%; }
+.w-report summary { cursor: pointer; font-size: 0.78rem; font-weight: 600; color: var(--muted); }
+.w-report .r-report { margin-top: 6px; }
+.w-item.sending { opacity: 0.55; pointer-events: none; }
+@media (pointer: coarse) { .w-reply .w-input { font-size: 16px; min-height: 40px; } }
+
+/* The programmer's tab (ROADMAP.md 11a, 3a 3b 3c 3f 4): three columns. Tiles that are placeholders
+   yet carry "coming later" and a greyed example of their content that can not be used. */
+/* The left column keeps room for "Gerade", its "i", the globe and the AI picker in one row (22.11.2026, seen in
+   Chrome at 1470 px: with 1fr it was 20 px short and wrapped). */
+.manager.role-view.p-view { grid-template-columns: minmax(370px, 1.1fr) minmax(0, 1.25fr) minmax(0, 1.1fr); align-items: stretch; }
+.p-badge { margin-left: auto; padding: 2px 9px; border-radius: var(--radius-pill); font-size: 0.7rem; font-weight: 700; color: var(--muted); border: 1px dashed var(--glass-border); }
+.p-sample { opacity: 0.5; pointer-events: none; user-select: none; display: flex; flex-direction: column; gap: 8px; }
+.p-soon .p-sample .pill-btn { pointer-events: none; }
+.p-row { display: flex; justify-content: flex-end; }
+.p-diff { font-family: var(--font-mono); font-size: 0.8rem; }
+.p-stat { margin: 0; font-weight: 600; }
+.p-stat .add, .p-diff .add { color: var(--go); } .p-stat .del, .p-diff .del { color: var(--danger); }
+.p-diff { margin: 0; padding: 10px 12px; border-radius: var(--radius-md); background: var(--field); overflow-x: auto; overscroll-behavior: contain; white-space: pre; box-shadow: var(--inset); }
+.p-frame { display: grid; place-items: center; gap: 6px; min-height: 160px; border-radius: var(--radius-lg); border: 1px dashed var(--glass-border); color: var(--muted); }
+.p-frame svg { width: 28px; height: 28px; fill: none; stroke: currentColor; stroke-width: 1.6; }
+.p-task .p-title { margin: 0; font-weight: 700; }
+.p-task .p-facts { color: var(--muted); }
+.p-task .p-note { margin: 8px 0 0; font-size: 0.88rem; }
+.p-task .p-context { margin-top: 8px; max-height: 260px; overflow-y: auto; overscroll-behavior: contain; font-size: 0.86rem; line-height: 1.45; white-space: pre-line; color: var(--muted); }
+/* The AIs of a role (rolepage._ai_pills): one line, never wrapped, that scrolls sideways (wheel, the
+   side wheel of a mouse, dragging: hscroll.js); connected ones are buttons that choose the role's AI. */
+.p-ais { display: flex; align-items: center; gap: 6px; margin-top: 8px; font-size: 0.78rem; color: var(--muted); overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; cursor: grab; }
+.p-ais::-webkit-scrollbar { display: none; }
+.p-ais.dragging { cursor: grabbing; }
+.p-ais small { flex: none; }
+.p-ai { flex: none; white-space: nowrap; padding: 2px 9px; border-radius: var(--radius-pill); border: var(--bw) solid var(--glass-border); color: var(--text); }
+button.p-ai { min-width: 0; min-height: 0; font: inherit; font-size: inherit; font-weight: 600; background: none; box-shadow: none; cursor: pointer; }
+button.p-ai.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 22%, transparent); }
+button.p-ai:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (pointer: coarse) { .p-ai { padding: 8px 14px; } }   /* a finger needs a bigger target than a pointer */
+.p-ai.off { border-style: dashed; color: var(--muted); opacity: 0.7; }
+/* The chosen AI while its quota rests (aichoice.acting_in): dimmed and struck through; another one stands in. */
+button.p-ai.resting { color: var(--muted); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--muted) 70%, transparent); }
+/* The programmer's head: the "i" right beside the title, the AI and model in the same row (22.11.2026). */
+.p-view .r-head header h2 { flex: 0 0 auto; }
+.p-view .r-head header .m-chat-tools { margin-left: auto; }
+.r-now.idle .r-dot { background: var(--muted); opacity: 0.6; }
+@media (max-width: 1100px) { .manager.role-view.p-view { grid-template-columns: minmax(0, 1fr); } }
+
+/* The project's code to download (rolepage._code_tile, 21.11.2026): the buttons side by side, the note below. */
+.p-export { display: flex; flex-wrap: wrap; gap: var(--space); }
+.p-export button { flex: 1 1 200px; }
+.p-export-note { margin: var(--space) 0 0; font-size: 0.86rem; }
+
+/* The chain: the line above the board says where the task on its way stands (its item left the
+   board); the roles' tabs show the AI's thoughts while it works and "cancel"; "waiting for you" holds the decisions. */
+#board-state:empty { display: none; }
+.board-state { display: flex; align-items: center; gap: 6px; margin: 0 0 10px; padding: 0 2px; font-size: 0.85rem; color: var(--muted); }
+.board-state.wait { color: var(--muted); }
+.board-state .loading-dots { color: var(--accent); }
+.r-thoughts { margin: 8px 0 0; max-height: 260px; overflow-y: auto; overscroll-behavior: contain; padding: 8px 10px; border-radius: var(--radius-md); background: color-mix(in srgb, var(--glass) 60%, transparent); font-family: var(--font-mono); font-size: 0.78rem; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); }
+.p-trail-tile .r-thoughts { max-height: none; margin: 0; }
+.r-actions { display: flex; justify-content: flex-end; margin-top: 8px; }
+.r-now.paused .r-dot { background: var(--accent); }
+.w-btns { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.w-rec { font-size: 0.75rem; color: var(--muted); }
+.r-focus-state { min-height: 1.2em; margin: 4px 0 0; font-size: 0.78rem; }
+/* "Right now" of a role (on a MacBook): title, "i", globe and the AI's model in one row, the "i" close
+   to the title as in the manager chat; only when the tile is really too narrow does the group move below as a whole. */
+.role-view .r-head header { gap: 8px; }
+.role-view .r-head header .info-dot { width: 30px; height: 30px; margin-left: -6px; }
+.role-view .r-head header .m-chat-tools { flex-wrap: nowrap; }
+/* "What to look at" of the reviewer: the download arrow sits next to the "i"; a file dragged over the tile lights its
+   frame (the same accent as dropping a file on the files tile). */
+.r-focus header .r-focus-down { width: 30px; height: 30px; margin-left: -4px; color: var(--muted); }
+.r-focus header .r-focus-down:hover { color: var(--text); }
+.r-focus header .r-focus-down svg { width: 16px; height: 16px; }
+.r-focus textarea { min-height: 110px; margin-top: 0; font-family: var(--font-mono); font-size: 0.84rem; }
+.r-focus.dropping { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent); }
+@media (pointer: coarse) { .r-focus textarea { font-size: 16px; } }   /* no zoom on a phone */
+
+/* What the AI asks to run as root, in the device window (rolepage.root_holder, static/devwin.js, static/rootreq.js) */
+.root-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.root-req { display: grid; gap: 6px; }
+.root-req.closed { opacity: 0.7; }
+.root-dev { font-weight: 600; font-size: 0.85rem; }
+.root-req small { color: var(--muted); }
+.root-cmd { margin: 0; padding: 8px 10px; max-height: 9rem; overflow: auto; overscroll-behavior: contain; white-space: pre-wrap; overflow-wrap: anywhere; font: 0.8rem/1.4 var(--font-mono); border-radius: var(--radius-button); border: var(--bw) solid var(--glass-border); }
+.root-actions { display: flex; gap: 8px; justify-content: flex-end; }
+.root-actions > button { flex: 1; width: auto; min-width: 0; height: 44px; min-height: 44px; margin: 0; padding: 0 14px; }   /* both answers equally wide and high */
+#dw-root-requests { margin-top: 10px; }
+#dw-root-requests .root-dev { display: none; }   /* the window is the device's: no name above its requests */
+.dev-root-count { margin-left: 8px; color: var(--accent); }   /* a request waits for the owner on this device */
+.root-dev-row { display: flex; align-items: center; gap: 10px; }
+.root-dev-row > * { height: 44px; min-height: 44px; }   /* the root switch is a circle as wide as the buttons beside it are high */
+.root-dev-row .m-globe { width: 44px; min-width: 44px; }
+.card-btn.tips-btn { width: 36px; height: 36px; min-width: 36px; min-height: 36px; }   /* as big as the "i" beside it */

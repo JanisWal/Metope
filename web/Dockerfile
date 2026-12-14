@@ -1,0 +1,9 @@
+# Base image by digest and every package by hash (relock: tools/relock.sh): a changed or hijacked file fails the build.
+FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install --no-cache-dir --require-hashes -r requirements.txt
+COPY app ./app
+# The ping keeps a quiet console open behind Cloudflare (it closes a websocket after about 100 s without data);
+# set here so a new uvicorn can not change it silently.
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--ws-ping-interval", "20"]

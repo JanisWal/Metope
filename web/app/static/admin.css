@@ -1,0 +1,10 @@
+/* Administration page (loaded only there, the account page uses it too). The head is the one of the board (ui.logged_in_page,
+   `heading`), the content takes the whole width. Owner ("two"): System left, Users right. Admin ("one"): only Users. */
+.head-page main { padding-top: 4px; }
+.admin-wrap { width: 100%; align-self: start; }
+.admin-cols { display: grid; gap: calc(var(--space) * 4); align-items: start; }
+.admin-wrap.two .admin-cols { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); }
+.admin-cols h2 { margin: 0; font-size: 1.4rem; letter-spacing: -0.01em; }
+@media (max-width: 900px) {
+  .admin-wrap.two .admin-cols { grid-template-columns: minmax(0, 1fr); }
+}

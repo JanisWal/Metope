@@ -1,0 +1,22 @@
+/* The account page (accountpage.py): the rows of the system block (system.css), without the "i" column (nothing here needs an explanation), so every row takes the whole width; the delete button is red like
+   every dangerous action. */
+.acc-wrap .sys-list { grid-template-columns: minmax(0, 1fr); }
+.acc-wrap .sys-row { grid-template-columns: minmax(0, 1fr); }
+.acc-wrap .sys-action .sys-btn, .acc-profile .sys-fields { grid-column: 1 / -1; }
+.acc-profile .sys-fields { grid-template-columns: 1fr 1fr; }
+.acc-profile .sys-field input { min-height: 24px; font-size: 0.95rem; }
+/* Wide: the two settings take a whole line each, the buttons stand in two columns. */
+@media (min-width: 901px) {
+  .acc-wrap .sys-list { grid-template-columns: 1fr 1fr; }
+  .acc-wrap .sys-row { grid-column: auto; }
+  .acc-wrap .acc-profile, .acc-wrap .acc-chat { grid-column: 1 / -1; }
+}
+@media (max-width: 560px) { .acc-profile .sys-fields { grid-row: 1; } }
+@media (pointer: coarse) { .acc-profile .sys-field input { font-size: max(16px, 1rem); } }   /* no zoom while typing */
+/* Requests from the chat: the name left, the segment switch right; in a narrow window the switch takes the next line. */
+.acc-wrap .acc-chat { display: flex; flex-wrap: wrap; justify-content: space-between; }
+.acc-chat .acc-seg { flex: 0 1 260px; }
+.acc-chat .seg-thumb { transition: none; }          /* moved by segment.js */
+.acc-chat .error { flex-basis: 100%; margin: 0; }
+/* The QR code of the second factor: centred, the picture keeps its own light background for the phone's camera. */
+#totp-dialog .totp-qr { display: block; margin: 0 auto; border-radius: var(--radius-md); image-rendering: pixelated; }

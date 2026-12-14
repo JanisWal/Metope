@@ -1,0 +1,6 @@
+# The images of the AI runs (runner/launcher.py starts them; Compose does not build them): tag, Dockerfile, folder.
+# The base comes first: the three images after it start FROM it (built with --pull=false, so a name on a registry can never replace it).
+metope-base runner/Dockerfile.base runner
+metope-agent runner/Dockerfile runner
+metope-vibe runner/Dockerfile.vibe runner
+metope-codex runner/Dockerfile.codex runner
