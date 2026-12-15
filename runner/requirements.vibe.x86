@@ -1,0 +1,5 @@
+# Added to requirements.vibe.txt by tools/relock.sh. mistral-vibe needs miniaudio only on x86_64, macOS and Windows, so
+# a lock made on an ARM machine leaves it out and an x86_64 build stops at --require-hashes. No ARM wheel exists
+# (building it would need a compiler): the marker keeps it away from ARM. Hash: the cp313 manylinux x86_64 wheel.
+miniaudio==1.71 ; platform_machine == "x86_64" \
+    --hash=sha256:12bc33e7e61072b4b541c14e10ef76119d5643e6bbb98e2dec0c0738889438fb

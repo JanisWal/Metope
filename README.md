@@ -6,7 +6,7 @@
 
 Du formulierst, was du brauchst. Ein Manager plant, ein Programmierer setzt um, ein Tester und ein Prüfer kontrollieren.
 
-`Version 0.1.1000` · Beta · Deutsch und Englisch · FSL-1.1
+`Version 0.1.1001` · Beta · Deutsch und Englisch · FSL-1.1
 
 <sub>[Philosophie](#philosophie) · [Funktionen](#was-metope-kann) · [Sicherheit](#sicherheit) · [Installation](#installation) · [Betrieb](#betrieb) · [Entfernen](#entfernen-und-neu-aufsetzen) · [Lizenz](#lizenz) · [English](#english)</sub>
 
@@ -318,7 +318,7 @@ Mitgeliefert und unverändert: xterm.js mit zwei Zusätzen (MIT, `web/app/static
 
 You describe what you need. A manager plans, a programmer implements, a tester and a reviewer check the result.
 
-`Version 0.1.1000` · Beta · German and English · FSL-1.1
+`Version 0.1.1001` · Beta · German and English · FSL-1.1
 
 <sub>[Philosophy](#philosophy) · [Features](#what-metope-does) · [Security](#security) · [Installation](#installing-metope) · [Operation](#operation) · [Removal](#removal-and-reinstalling) · [License](#license) · [Deutsch](#metope)</sub>
 
