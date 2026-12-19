@@ -3,9 +3,6 @@
 # and talks to the egress gateway (runner/egress.py, port 3131). vibe_entry.py writes Vibe's settings into the run's
 # memory folder.
 FROM metope-base
-RUN apt-get update \
- && apt-get install -y --no-install-recommends python3-venv \
- && rm -rf /var/lib/apt/lists/*
 # Pinned: a new Vibe version is tried on a branch first (its settings and output format may change).
 COPY requirements.vibe.txt /tmp/requirements.txt
 RUN python3 -m venv /opt/vibe \

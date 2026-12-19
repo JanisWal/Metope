@@ -60,7 +60,7 @@ DATA_KEYS = tuple(key for key in SECRET_KEYS if key not in SETTING_KEYS)
 TOP = ("manifest.json", "database/", "files/", "repos/", "logins/", "secrets.env")
 SERVICES = ("web", "runner", "egress", "broker", "devgate")   # restarted or stopped; the gate (maintenance page) and the tunnel stay
 WEB_UID = 9000                                     # compose.yml: the web service owns the data folder
-KEEP_DAILY, KEEP_WEEKLY = 7, 4                     # the newest 7 and 4 more from Sundays (both kinds together)
+KEEP_DAILY, KEEP_WEEKLY = 3, 2                     # the newest 3 and 2 more from Sundays (both kinds together)
 KEEP_BEFORE_DAYS = 7                               # the state before a put-back backup, for going back
 _VALUE = re.compile(r"[\x20-\x7e]{0,500}")         # one printable line, nothing that could add a second line to .env
 CHUNK = 1 << 20
@@ -651,22 +651,37 @@ def apply_restore(paths: Paths, now: float | None = None) -> dict:
 # origin certificate and key; they go to <base>/tls (outside the code folder, so an update keeps them), readable only
 # by the gate's user. The gate's HTTPS door opens on the chosen port of the server.
 GATE_UID = 101                       # nginx's user in the gate (compose.yml)
-GATE_IMAGE = "nginx:1.30.9-alpine"   # also checks whether a port is free (it is on the server already)
+# The gate's image exactly as compose.yml names it (compose pulls by digest and leaves no plain tag behind): it is on the
+# server already, and it also checks whether a port is free. Change both together (tools/relock.sh prints the digest).
+GATE_IMAGE = "nginx:1.30.9-alpine@sha256:f4d899d80aace5e118306956588eb256be0a1bcac97058d98e4788cd1c9082d5"
 _PEM_CERT = re.compile(r"-----BEGIN CERTIFICATE-----[A-Za-z0-9+/=\s]+-----END CERTIFICATE-----\s*")
 _PEM_KEY = re.compile(r"-----BEGIN (RSA |EC )?PRIVATE KEY-----[A-Za-z0-9+/=\s]+-----END (RSA |EC )?PRIVATE KEY-----\s*")
 TLS_OFF = {"HUB_TLS_HOST_DIR": None, "HUB_TLS_BIND": None, "HUB_TLS_PORT": None}
 
 
 def port_free(port: int) -> bool:
-    """Can the server's port be taken? A container of the gate's image tries it and ends at once."""
-    done = subprocess.run(["docker", "run", "--rm", "--pull=never", "-p", f"0.0.0.0:{port}:8443", "--entrypoint", "true",
-                           GATE_IMAGE], capture_output=True, text=True, timeout=120)
-    return done.returncode == 0
+    """Can the server's port be taken? A container of the gate's image tries it and ends at once. True or False only
+    when Docker says so ("already allocated", "address already in use"); a missing local copy of the image is fetched
+    once; any other failure is Failed("port_check"), never taken for a busy port."""
+    command = ["docker", "run", "--rm", "--pull=never", "-p", f"0.0.0.0:{port}:8443", "--entrypoint", "true", GATE_IMAGE]
+    for attempt in (1, 2):
+        done = subprocess.run(command, capture_output=True, text=True, timeout=120)
+        if done.returncode == 0:
+            return True
+        text = (done.stderr or "").lower()
+        if "already allocated" in text or "address already in use" in text:
+            return False
+        if attempt == 1 and ("no such image" in text or "unable to find image" in text):
+            subprocess.run(["docker", "pull", "--quiet", GATE_IMAGE], capture_output=True, text=True, timeout=600)
+            continue
+        break
+    raise Failed("port_check")
 
 
 def apply_tls(paths: Paths, tls) -> dict:
     """Put the certificate in place (or with "off" remove it); the changes for .env. Failed("bad_cert") when certificate
-    and key are not a pair, Failed("port_taken") when the port is in use on the server."""
+    and key are not a pair, Failed("port_taken") when the port is in use on the server, Failed("port_check") when that
+    could not be found out."""
     folder = paths.base / "tls"
     if tls == "off":
         shutil.rmtree(folder, ignore_errors=True)

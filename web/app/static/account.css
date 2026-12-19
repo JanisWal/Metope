@@ -9,14 +9,14 @@
 @media (min-width: 901px) {
   .acc-wrap .sys-list { grid-template-columns: 1fr 1fr; }
   .acc-wrap .sys-row { grid-column: auto; }
-  .acc-wrap .acc-profile, .acc-wrap .acc-chat { grid-column: 1 / -1; }
+  .acc-wrap .acc-profile, .acc-wrap .acc-chat, .acc-wrap .acc-lists { grid-column: 1 / -1; }
 }
 @media (max-width: 560px) { .acc-profile .sys-fields { grid-row: 1; } }
 @media (pointer: coarse) { .acc-profile .sys-field input { font-size: max(16px, 1rem); } }   /* no zoom while typing */
 /* Requests from the chat: the name left, the segment switch right; in a narrow window the switch takes the next line. */
-.acc-wrap .acc-chat { display: flex; flex-wrap: wrap; justify-content: space-between; }
-.acc-chat .acc-seg { flex: 0 1 260px; }
-.acc-chat .seg-thumb { transition: none; }          /* moved by segment.js */
-.acc-chat .error { flex-basis: 100%; margin: 0; }
+.acc-wrap .acc-chat, .acc-wrap .acc-lists { display: flex; flex-wrap: wrap; justify-content: space-between; }
+.acc-chat .acc-seg, .acc-lists .acc-seg { flex: 0 1 260px; }
+.acc-chat .seg-thumb, .acc-lists .seg-thumb { transition: none; }          /* moved by segment.js */
+.acc-chat .error, .acc-lists .error { flex-basis: 100%; margin: 0; }
 /* The QR code of the second factor: centred, the picture keeps its own light background for the phone's camera. */
 #totp-dialog .totp-qr { display: block; margin: 0 auto; border-radius: var(--radius-md); image-rendering: pixelated; }

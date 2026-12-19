@@ -3,7 +3,7 @@ device, the setup assistant and the device window.
 
 - Tile: rows like the files (glass cards): a large pictogram (or the picture the user dropped on it), LED, name and
   kind; the three round glass buttons (shut down or switch on, restart, update) in the shared design of the small
-  round controls (DESIGN.md 4). In a narrow tile they spread under the name.
+  round controls (catalogue 3.2, 4). In a narrow tile they spread under the name.
 - Setup assistant: one step at a time (back, next), opened after a new device and from the window, never by itself.
 - Window: a sheet over the whole window like the file viewer. Left: the device (the three actions large, its state,
   the data as a quiet overview with a pencil to change it, access and connection in short, what the AI may ask for).

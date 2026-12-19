@@ -116,22 +116,31 @@ class Custom:
     def _model(self, job_route) -> str:
         return str((job_route or {}).get("remote_model") or "")
 
+    @staticmethod
+    def _profile(job_route) -> dict:
+        """What the hub knows of the model (ai_link.route_in): its context window and whether it calls tools."""
+        route = job_route or {}
+        context, tools = route.get("context"), route.get("tools")
+        return {"context": context if isinstance(context, int) and context > 0 else 0,
+                "tools": tools if isinstance(tools, bool) else None}
+
     def chat_command(self, *, chat_id, user_id, model, ticket, mode, effort, files_dir=None, code_dir=None,
                      images=False, route=None, hub_tools=None, credential="plan"):
         return launcher.build_hubloop_command(name=launcher.job_name("chat", int(chat_id)), user_id=user_id,
                                               model=self._model(route), ticket=ticket,
                                               job=CHAT_JOBS.get(mode, "chat-all"),
-                                              files_dir=files_dir, code_dir=code_dir)
+                                              files_dir=files_dir, code_dir=code_dir, **self._profile(route))
 
     def run_command(self, *, run_id, user_id, model, ticket, net, effort, work_dir, files_dir=None, images=False,
                     route=None, hub_tools=None, credential="plan"):
         return launcher.build_hubloop_command(name=launcher.job_name("run", int(run_id)), user_id=user_id,
                                               model=self._model(route), ticket=ticket, job="run", net=net,
-                                              work_dir=work_dir, files_dir=files_dir)
+                                              work_dir=work_dir, files_dir=files_dir, **self._profile(route))
 
     def brief_command(self, *, run_id, user_id, model, ticket, effort, route=None, hub_tools=None, credential="plan"):
         return launcher.build_hubloop_command(name=launcher.job_name("run", int(run_id)), user_id=user_id,
-                                              model=self._model(route), ticket=ticket, job="run-brief")
+                                              model=self._model(route), ticket=ticket, job="run-brief",
+                                              **self._profile(route))
 
     def parse_chat(self, stdout: str):
         return launcher.parse_vibe(stdout)

@@ -1,4 +1,4 @@
-// Splitters between two tiles of a column (DESIGN.md, "Trenner"): a thin rounded bar that shows
+// Splitters between two tiles of a column (catalogue part 3, "Trenner"): a thin rounded bar that shows
 // when the pointer is over the gap; drag it up or down to give one tile more height than the other, like the divider
 // between two windows. It snaps to a fine grid (every line of the tiles, 22.11.2026), arrow keys go from line to line,
 // a double click puts it back. The choice is kept per browser

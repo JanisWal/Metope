@@ -20,6 +20,7 @@ import re
 import shutil
 import stat
 import subprocess
+import time
 import zipfile
 from pathlib import Path
 
@@ -28,7 +29,13 @@ GIT = ["git", "-c", "core.hooksPath=/dev/null", "-c", "safe.directory=*", "-c", 
 # What running the code leaves behind (first real run, 15.11.2026: __pycache__ ended up in the project). Written to the
 # task's git dir on every commit; the project's own .gitignore counts in addition.
 NEVER_COMMIT = (".hub-shots/", "__pycache__/", "*.pyc", ".pytest_cache/", ".mypy_cache/", "node_modules/", ".DS_Store",
-                ".coverage", "coverage/", ".npm/")
+                ".coverage", "coverage/", ".npm/", "target/", ".venv/",
+                ".cargo-home/", ".pip-cache/", ".hub-cache/", ".rustup/", ".cargo/registry/", ".npm-cache/")
+# New things too big to be a project's own work stay out as well: a tool a run downloaded into the folder (19.12.2026:
+# 7 GB of compilers; saving the run's work failed on them). What the project already holds is never left out.
+MAX_NEW_FILE = 50 * 1024 ** 2
+MAX_NEW_FOLDER = 200 * 1024 ** 2   # a new folder at the top of the project, all its files together
+GIT_SECONDS = 300             # one git command at most
 TEST_SCRIPT = "hub-test.sh"   # the project's tests: the hub runs it after the programmer (runner.py, launcher.build_test_command)
 MAX_IMPORT_FILES = 100_000    # files of an imported project's code (web/app/projectzip.py checks the same)
 MAX_IMPORT_BYTES = 500 * 1024 ** 2
@@ -54,7 +61,30 @@ class Workspace:
         if work:
             self._drop_nested_git(work)
         where = ([f"--git-dir={git_dir}"] if git_dir else []) + ([f"--work-tree={work}"] if work else [])
-        return subprocess.run([*GIT, *where, *args], capture_output=True, text=True, check=check, timeout=300)
+        # errors="replace": a project's files need not be UTF-8 (a build's output in a diff broke every run, 17.12.2026)
+        return subprocess.run([*GIT, *where, *args], capture_output=True, text=True, errors="replace", check=check,
+                              timeout=GIT_SECONDS)
+
+    @staticmethod
+    def _unlock(git_dir: Path) -> None:
+        """Take away the lock a killed git left behind (out of memory, a restart): it would block every later commit of
+        the task (19.12.2026). Only one older than any git may run here (the time limit in _git)."""
+        lock = git_dir / "index.lock"
+        try:
+            if time.time() - lock.lstat().st_mtime > GIT_SECONDS:
+                lock.unlink()
+        except FileNotFoundError:
+            pass
+
+    def _git_head(self, *args: str, git_dir: Path, work: Path, limit: int) -> str:
+        """The first `limit` characters of a git command's output, read without holding all of it (a change can be
+        hundreds of MB; the Pi has 1 GB)."""
+        where = [f"--git-dir={git_dir}", f"--work-tree={work}"]
+        with subprocess.Popen([*GIT, *where, *args], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+                              errors="replace") as git:
+            text = git.stdout.read(limit + 1)
+            git.kill()
+        return text
 
     @staticmethod
     def _drop_nested_git(tree: Path) -> None:
@@ -102,6 +132,7 @@ class Workspace:
             self._git("checkout", "-q", "-B", branch, f"origin/{branch}" if remote else "origin/main",
                       git_dir=git_dir, work=tree)
         tree.mkdir(parents=True, exist_ok=True)
+        self._unlock(git_dir)
         return tree
 
     def copy(self, run_id: int) -> Path:
@@ -130,15 +161,48 @@ class Workspace:
     def clear_scratch(self) -> None:
         shutil.rmtree(self.base / "scratch", ignore_errors=True)
 
-    def commit(self, task_id: int, branch: str, message: str) -> bool:
-        """Commit what the run changed and push the branch to the project. False if nothing changed."""
+    def _too_big(self, git_dir: Path, tree: Path) -> list[str]:
+        """What is new in the folder and too big to be committed (MAX_NEW_FILE, MAX_NEW_FOLDER), as paths in it."""
+        skip = {name.rstrip("/") for name in NEVER_COMMIT if name.endswith("/")}
+        known = set(self._git("ls-files", "-z", git_dir=git_dir, work=tree).stdout.split("\0"))
+        tops = {name.split("/", 1)[0] for name in known}
+        files, sums = [], {}
+        for root, folders, names in os.walk(tree, followlinks=False):
+            folders[:] = [f for f in folders if f not in skip]
+            for name in names:
+                path = os.path.relpath(os.path.join(root, name), tree)
+                try:
+                    info = os.lstat(os.path.join(root, name))
+                except OSError:
+                    continue
+                if not stat.S_ISREG(info.st_mode) or path in known or "\n" in path:
+                    continue
+                if info.st_size > MAX_NEW_FILE:
+                    files.append(path)
+                top = path.split("/", 1)[0]
+                if "/" in path and top not in tops:
+                    sums[top] = sums.get(top, 0) + info.st_size
+        big = sorted(top for top, size in sums.items() if size > MAX_NEW_FOLDER)
+        return big + sorted(f for f in files if f.split("/", 1)[0] not in big)
+
+    def commit(self, task_id: int, branch: str, message: str, left_out: list | None = None) -> bool:
+        """Commit what the run changed and push the branch to the project. False if nothing changed. `left_out` gets
+        the names of what was too big (_too_big)."""
         git_dir, tree = self.gitdir(task_id), self.tree(task_id)
+        self._unlock(git_dir)
         (git_dir / "info").mkdir(exist_ok=True)              # outside the folder: a run can not change it
         exclude = git_dir / "info" / "exclude"
         exclude.write_text("\n".join(NEVER_COMMIT) + "\n")
+        big = self._too_big(git_dir, tree)
+        if left_out is not None:
+            left_out += big
+        never = git_dir / "info" / "never"
+        never.write_text("\n".join(NEVER_COMMIT) + "\n")
+        with exclude.open("a") as file:
+            file.writelines("/" + re.sub(r"([\\*?\[\] ])", r"\\\1", name) + "\n" for name in big)
         self._git("add", "-A", git_dir=git_dir, work=tree)
         # Caches committed before this list existed stay tracked otherwise (15.11.2026); only what the list names.
-        tracked = self._git("ls-files", "-z", "-c", "-i", f"--exclude-from={exclude}", git_dir=git_dir,
+        tracked = self._git("ls-files", "-z", "-c", "-i", f"--exclude-from={never}", git_dir=git_dir,
                             work=tree).stdout.split("\0")
         if any(tracked):
             self._git("rm", "-q", "-r", "--cached", "--", *[t for t in tracked if t], git_dir=git_dir, work=tree)
@@ -154,8 +218,8 @@ class Workspace:
         git_dir, tree = self.gitdir(task_id), self.tree(task_id)
         self._git("fetch", "-q", "origin", git_dir=git_dir)
         base = ["diff", "--no-color", "--no-ext-diff", "-M", "origin/main...HEAD"]
-        stat = self._git(*base[:-1], "--stat=120", base[-1], git_dir=git_dir, work=tree).stdout
-        patch = self._git(*base, git_dir=git_dir, work=tree).stdout
+        stat = self._git_head(*base[:-1], "--stat=120", base[-1], git_dir=git_dir, work=tree, limit=MAX_STAT)
+        patch = self._git_head(*base, git_dir=git_dir, work=tree, limit=MAX_DIFF)
         cut = lambda text, n: text if len(text) <= n else text[:n] + "\n[... cut]\n"
         return cut(stat, MAX_STAT), cut(patch, MAX_DIFF)
 
@@ -180,7 +244,7 @@ class Workspace:
                                           check=False).returncode:
             raise ValueError("no such branch")
         done = subprocess.run([*GIT, f"--git-dir={repo}", "archive", "--format=zip", f"refs/heads/{ref}"],
-                              capture_output=True, check=True, timeout=300)
+                              capture_output=True, check=True, timeout=GIT_SECONDS)
         return done.stdout
 
     def merge(self, project_id: int, branch: str) -> bool:
@@ -231,7 +295,7 @@ class Workspace:
 
             def git(*args: str) -> str:
                 return subprocess.run([*GIT, *args], env=env, cwd=tree, capture_output=True, text=True, check=True,
-                                      timeout=300).stdout.strip()
+                                      timeout=GIT_SECONDS).stdout.strip()
             git("add", "-A", "--force")
             commit = git("commit-tree", git("write-tree"), "-p", "refs/heads/main", "-m", "Imported project")
             git("update-ref", "refs/heads/main", commit)

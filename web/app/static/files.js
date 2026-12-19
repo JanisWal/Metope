@@ -1035,46 +1035,6 @@
   var readerLoaded = false;
   var readerEditable = false;
 
-  // Markdown blocks (headings, lists, quotes, code); the marks inside a line go through Metope.rich.
-  var BLOCK_START = /^(```|#{1,4}\s|\s*[-*+]\s+|\s*\d+[.)]\s+|>\s?|\s*([-*_])\2{2,}\s*$)/;
-  function markdown(target, text) {
-    var lines = text.replace(/\r\n?/g, "\n").split("\n");
-    var i = 0;
-    function add(tag, parent) { var node = document.createElement(tag); (parent || target).appendChild(node); return node; }
-    while (i < lines.length) {
-      var line = lines[i];
-      var m;
-      if (/^```/.test(line)) {
-        var code = [];
-        i++;
-        while (i < lines.length && !/^```/.test(lines[i])) code.push(lines[i++]);
-        i++;
-        add("code", add("pre")).textContent = code.join("\n");
-      } else if ((m = /^(#{1,4})\s+(.*)$/.exec(line))) {
-        Metope.rich(add("h" + m[1].length), m[2]);
-        i++;
-      } else if (/^\s*([-*_])\1{2,}\s*$/.test(line)) {
-        add("hr");
-        i++;
-      } else if (/^\s*[-*+]\s+/.test(line) || /^\s*\d+[.)]\s+/.test(line)) {
-        var ordered = /^\s*\d+[.)]\s+/.test(line);
-        var list = add(ordered ? "ol" : "ul");
-        var item = ordered ? /^\s*\d+[.)]\s+/ : /^\s*[-*+]\s+/;
-        while (i < lines.length && item.test(lines[i])) { Metope.rich(add("li", list), lines[i].replace(item, "")); i++; }
-      } else if (/^>\s?/.test(line)) {
-        var quote = [];
-        while (i < lines.length && /^>\s?/.test(lines[i])) quote.push(lines[i++].replace(/^>\s?/, ""));
-        Metope.rich(add("blockquote"), quote.join("\n"));
-      } else if (!line.trim()) {
-        i++;
-      } else {
-        var para = [];
-        while (i < lines.length && lines[i].trim() && (para.length === 0 || !BLOCK_START.test(lines[i]))) para.push(lines[i++]);
-        Metope.rich(add("p"), para.join("\n"));
-      }
-    }
-  }
-
   // A CSV or TSV file as a table (at most TABLE_ROWS rows; quotes as in RFC 4180), built from DOM nodes only.
   var TABLE_ROWS = 2000;
   function parseTable(text, separator) {
@@ -1116,7 +1076,7 @@
     readerBody.classList.toggle("plain", !md && !sheet);
     readerBody.classList.toggle("code", !md && !sheet && ext !== "txt");    // code and data in a fixed-width font
     readerBody.classList.toggle("sheet", sheet);
-    if (md) markdown(readerBody, readerSource);
+    if (md) Metope.markdown(readerBody, readerSource);
     else if (sheet) table(readerBody, readerSource, ext === "tsv" ? "\t" : (readerSource.split("\n")[0].split(";").length >
                                                                          readerSource.split("\n")[0].split(",").length ? ";" : ","));
     else readerBody.textContent = readerSource;

@@ -1,15 +1,36 @@
 # The common base of every image an AI run starts in (metope-agent for Claude, -codex for ChatGPT, -vibe for
 # Mistral): the tools every run has, built once. Each of the three adds only its own program on top (FROM metope-base).
 # The run user has no home of its own; HOME is an empty folder in memory (launcher), the image holds no login.
-# Debian's own packages, pinned to the series (a security update of the same series still builds): Node.js and npm so
-# projects in JavaScript can be run and tested (the hub runs hub-test.sh, runner/workspace.py); poppler-utils so the
-# AIs can read PDFs (pdftoppm, pdftotext); ripgrep and git for the code.
+# Debian's own packages, pinned to the series (a security update of the same series still builds). A run has no root and
+# can not install them itself, so what projects commonly need is here (19.12.2026). One layer per kind: a change of one
+# does not build the others again. The everyday tools: poppler-utils so the AIs can read PDFs (pdftoppm, pdftotext),
+# ripgrep and git for the code, the clients of the common databases.
 FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 RUN apt-get update \
- && apt-get install -y --no-install-recommends curl ca-certificates git ripgrep python3 poppler-utils \
-      "nodejs=20.19.*" "npm=9.2.0*" \
- && rm -rf /var/lib/apt/lists/* \
- && node --version | grep -q "^v20\.19\."
+ && apt-get install -y --no-install-recommends curl ca-certificates git ripgrep poppler-utils \
+      jq zip unzip xz-utils file patch tree less procps shellcheck sqlite3 postgresql-client redis-tools \
+ && rm -rf /var/lib/apt/lists/*
+# Python with pip, venv and the packages tests ask for most (more: pip in /work/.venv); C and C++.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends python3 python3-venv python3-pip python3-dev python3-pytest \
+      python3-requests python3-yaml python3-flask python3-numpy python3-pil \
+      gcc g++ libc6-dev make cmake ninja-build pkg-config \
+ && rm -rf /var/lib/apt/lists/*
+# Java, PHP, Ruby, Lua; pictures, sound and video.
+RUN apt-get update \
+ && mkdir -p /usr/share/man/man1 \
+ && apt-get install -y --no-install-recommends default-jdk-headless maven \
+      php-cli php-mbstring php-xml php-curl php-sqlite3 php-zip composer ruby ruby-dev bundler lua5.4 \
+      ffmpeg imagemagick \
+ && rm -rf /var/lib/apt/lists/*
+# What desktop apps with Tauri are built against, and a screen in memory to start them on (xvfb-run).
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev \
+      libayatana-appindicator3-dev libssl-dev libsqlite3-dev xvfb xauth \
+ && rm -rf /var/lib/apt/lists/*
+# Node.js, Rust, Go and .NET in current versions from their makers.
+COPY toolchains.sh /tmp/toolchains.sh
+RUN sh /tmp/toolchains.sh && rm /tmp/toolchains.sh
 # The agents' test browser (hub_browser.js): the headless build of Chromium from Debian (no window system; about 220 MB
 # smaller than the full browser, same page text, clicks and screenshots), driven by playwright-core (fixed version).
 RUN apt-get update \
@@ -23,4 +44,9 @@ ENV NODE_PATH=/opt/npm/playwright/node_modules
 COPY hub_browser.js hub_tools.py hub_device.py /opt/hub/
 RUN chmod 755 /opt/hub/hub_device.py && ln -s /opt/hub/hub_device.py /usr/local/bin/hub-device
 RUN chmod 755 /opt/hub/hub_browser.js && ln -s /opt/hub/hub_browser.js /usr/local/bin/hub-browser
+# Ruby's bundler reads only http_proxy, the jobs' way out is named in https_proxy.
+RUN printf '#!/bin/sh\nhttp_proxy="${http_proxy:-$https_proxy}" exec /usr/bin/bundle "$@"\n' > /usr/local/bin/bundle \
+ && chmod 755 /usr/local/bin/bundle
+COPY entry.sh /opt/hub/
+ENTRYPOINT ["sh", "/opt/hub/entry.sh"]
 WORKDIR /work

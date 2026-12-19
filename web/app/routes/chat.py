@@ -5,7 +5,7 @@ import time
 from fastapi import APIRouter, Depends, Form
 from fastapi.responses import Response
 
-from .. import chat, claude_link, trace, ui, users
+from .. import ai_link, chat, claude_link, db, models, trace, ui, users
 from ..deps import api_user, error, fail, ok
 
 router = APIRouter()
@@ -17,8 +17,9 @@ _PROBLEMS = {"claude": ("chat_err_claude", 409), "mistral": ("chat_err_mistral",
              "prompt": ("chat_err_prompt", 400), "mode": ("chat_err_prompt", 400), "none": ("chat_err_none", 409)}
 
 
-def _name(provider: str, lang: str) -> str:
-    return ui.ai_name(lang, provider)
+def _name(provider: str, lang: str, model: str = "", names: dict | None = None) -> str:
+    """The AI as the chat names it: a further AI by the name its owner gave it (`names`, model -> name)."""
+    return (names or {}).get(model) if provider == "custom" and (names or {}).get(model) else ui.ai_name(lang, provider, names, model)
 
 
 @router.post("/chat/delete")
@@ -42,15 +43,18 @@ def run_report(project_id: int, user: users.User = Depends(api_user)):
 def messages(project_id: int, user: users.User = Depends(api_user)):
     """The latest questions and answers. A failed one carries only the kind of failure (chat.FAILURES), never the
     reason Claude Code gave. `claude` is the state of the user's connection, so the menu shows "expired" at once."""
+    with db.connect() as conn:
+        names = {f"own-{r['slot']}": r["label"] for r in ai_link.custom_rows(conn, user.id)}
+        names.update({m.id: m.full for m in models.own_models(conn, user.id)})
     return ok(claude=claude_link.status(user.id), messages=[
         {"id": m.id, "prompt": m.prompt, "status": m.status, "answer": "" if m.status == "failed" else m.answer,
          "failure": chat.failure_kind(m.answer) if m.status == "failed" else "", "mode": m.mode, "model": m.model,
-         "memory": m.memory_saved, "thoughts": "" if m.status == "failed" else m.thoughts.strip(),
+         "at": m.created_at, "memory": m.memory_saved, "thoughts": "" if m.status == "failed" else m.thoughts.strip(),
          # the fallback (aichoice.py): another AI of the user answered; "instead" is the one asked first
          # the AI this message is with now (it changes at a fallback), so "… is answering" names the right one
-         "ai": _name(m.provider, user.language),
-         "via": _name(m.provider, user.language) if m.tried and m.status == "done" else "",
-         "instead": _name(m.tried.split(",")[0], user.language) if m.tried else ""}
+         "ai": _name(m.provider, user.language, m.model, names),
+         "via": _name(m.provider, user.language, m.model, names) if m.tried and m.status == "done" else "",
+         "instead": _name(m.tried.split(",")[0], user.language, m.model, names) if m.tried else ""}
         for m in chat.list_messages(user.id, project_id)
     ])
 

@@ -43,7 +43,7 @@ def _result(lang: str, item: agents.RoleRun) -> tuple[str, str]:
     return i18n.t(lang, f"result_{result}"), tone
 
 
-def _run_row(lang: str, item: agents.RoleRun, now: int) -> str:
+def _run_row(lang: str, item: agents.RoleRun, now: int, names: dict | None = None) -> str:
     run = item.run
     label, tone = _result(lang, item)
     facts = [_ago(lang, item.finished_at or item.started_at or item.created_at, now)]
@@ -54,7 +54,7 @@ def _run_row(lang: str, item: agents.RoleRun, now: int) -> str:
                             tout=i18n.count(lang, run.tokens_out)))
     found = catalog.find(run.model)
     model = "" if found and found[0].id == "custom" else (found[1].name if found else run.model)   # own AI: its name says it
-    facts.append(" ".join(x for x in (ui.ai_name(lang, item.provider) if item.provider else "", model) if x))
+    facts.append(" ".join(x for x in (ui.ai_name(lang, item.provider, names, run.model) if item.provider else "", model) if x))
     head = (f'<summary><span class="r-title">{esc(item.task_title)}</span>'
             f'<span class="r-result {tone}">{esc(label)}</span>'
             f'<small class="r-facts">{esc(" · ".join(f for f in facts if f))}</small></summary>')
@@ -142,7 +142,8 @@ def _soon_button(lang: str, key: str) -> str:
     return f'<button class="pill-btn quiet" type="button" disabled data-tip="{esc(i18n.t(lang, "coming_soon"))}">{label}</button>'
 
 
-def _ai_pills(lang: str, role: str, active: str, ais: tuple[str, ...], resting: str = "", rest_left: int = 0) -> str:
+def _ai_pills(lang: str, role: str, active: str, ais: tuple[str, ...], resting: str = "", rest_left: int = 0,
+              names: dict | None = None, model: str = "") -> str:
     """The AIs of the role: the connected ones first, in their rank (aichoice.ranked, as in the
     drawer), as buttons that choose the role's AI; the one it uses is marked. Then the ones not connected, dashed and
     not clickable. One line that scrolls sideways (wheel, the side wheel of a mouse, or dragging: static/hscroll.js).
@@ -155,7 +156,7 @@ def _ai_pills(lang: str, role: str, active: str, ais: tuple[str, ...], resting: 
     pills = "".join(
         f'<button class="p-ai{" on" if p == active else ""}{" resting" if p == resting else ""}" type="button" '
         f'data-role-ai="{p}" data-role="{role}" aria-pressed="{"true" if p == active else "false"}"{tip(p)}>'
-        f'{esc(ui.ai_name(lang, p))}</button>' for p in connected)
+        f'{esc(ui.ai_name(lang, p, names, model if p == active else ""))}</button>' for p in connected)
     rest = "".join(f'<span class="p-ai off">{esc(ui.ai_name(lang, p))}</span>'
                    for p in catalog.PROVIDERS if p not in connected)
     return pills + rest + f'<span class="p-ai off">{esc(i18n.t(lang, "p_more_ais"))}</span>'
@@ -229,13 +230,16 @@ def _programmer(lang: str, settings: dict, runs: list[agents.RoleRun], usage: di
     the project's code, the changes for the approval and his runs."""
     mine = settings["roles"]["programmer"]
     picker = ui.model_picker(lang, "role-programmer", mine["model"], mine.get("effort", ""), providers=(mine["provider"],),
-                             allowed=settings.get("models"), names=settings.get("model_names"))
+                             allowed=settings.get("models"), names=settings.get("model_names"),
+                             own_models=settings.get("own_models"), unlisted=settings.get("unlisted"),
+                             full_lists=settings.get("full_lists", False))
     tools = f'<span class="m-chat-tools">{_net_pill(lang, "programmer", mine["net"])}{picker}</span>'
     name = i18n.t(lang, "station_programmer")
-    listed = "".join(_run_row(lang, r, now) for r in runs)
+    listed = "".join(_run_row(lang, r, now, settings.get("model_names")) for r in runs)
     runs_html = (f'<ol class="r-runs">{listed}</ol>' if listed
                  else f'<p class="muted">{esc(i18n.t(lang, "role_runs_empty"))}</p>')
-    others = _ai_pills(lang, "programmer", mine["provider"], ais, mine.get("resting", ""), mine.get("rest_left", 0))
+    others = _ai_pills(lang, "programmer", mine["provider"], ais, mine.get("resting", ""), mine.get("rest_left", 0),
+                       names=settings.get("model_names"), model=mine["model"])
     diff = ('<p class="p-stat"><span class="add">+12</span> <span class="del">−3</span> · '
             + esc(i18n.t(lang, "p_sample_files")) + '</p><pre class="p-diff"><span class="del">-    print(*primes)</span>\n'
             '<span class="add">+    print(", ".join(map(str, primes)))</span></pre>'
@@ -275,10 +279,12 @@ def render_role(lang: str, role: str, settings: dict, runs: list[agents.RoleRun]
         return _programmer(lang, settings, runs, usage, ais, now, current, where)
     mine = settings["roles"][role]
     picker = ui.model_picker(lang, f"role-{role}", mine["model"], mine.get("effort", ""), providers=(mine["provider"],),
-                             allowed=settings.get("models"), names=settings.get("model_names"))
+                             allowed=settings.get("models"), names=settings.get("model_names"),
+                             own_models=settings.get("own_models"), unlisted=settings.get("unlisted"),
+                             full_lists=settings.get("full_lists", False))
     tools = f'<span class="m-chat-tools">{_net_pill(lang, role, mine["net"])}{picker}</span>'
     name = i18n.t(lang, f"station_{role}")
-    listed = "".join(_run_row(lang, r, now) for r in runs)
+    listed = "".join(_run_row(lang, r, now, settings.get("model_names")) for r in runs)
     runs_html = (f'<ol class="r-runs">{listed}</ol>' if listed
                  else f'<p class="muted">{esc(i18n.t(lang, "role_runs_empty"))}</p>')
     return (

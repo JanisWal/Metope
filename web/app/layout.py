@@ -1,4 +1,4 @@
-"""Page shell and the small template engine used by every view (see DESIGN.md)."""
+"""Page shell and the small template engine used by every view (see catalogue part 3)."""
 import functools
 import hashlib
 import html

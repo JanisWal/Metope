@@ -10,6 +10,11 @@
     try { return JSON.parse((select && select.dataset[key]) || "{}"); } catch (e) { return null; }
   }
 
+  function groupOf(model, value) {   // the AI (or further AI's connection) a model belongs to (data-group)
+    var option = Array.prototype.find.call(model.options, function (o) { return o.value === value; });
+    return option && option.dataset.group;
+  }
+
   function sync(picker) {
     var model = picker.querySelector('select[name="model"]');
     var effort = picker.querySelector('select[name="effort"]');
@@ -17,14 +22,20 @@
     var strength = picker.querySelector('select[id$="-strength"]');
     var levels = read(effort, "levels"), defaults = read(effort, "defaults"), strengths = read(strength, "strengths") || {};
     if (!levels || !defaults) return;
-    var own = strengths[model.value];
+    var own = strengths[model.value], group = groupOf(model, model.value);
     if (strength) {
       strength.closest("label").hidden = !own;
       if (own) strength.value = own;
+      Array.prototype.forEach.call(strength.options, function (option) {   // the strengths this group has
+        option.hidden = !Array.prototype.some.call(model.options, function (o) {
+          return o.dataset.group === group && strengths[o.value] === option.value;
+        });
+      });
     }
-    effort.closest("label").hidden = !!own;
+    var chosen = model.options[model.selectedIndex];
+    effort.closest("label").hidden = !!own || model.value.indexOf("own-") === 0 || !!(chosen && chosen.dataset.plain);   // a further AI: what it thinks is unknown, no level to claim
     Array.prototype.forEach.call(model.options, function (option) {   // other strengths of the same AI step aside
-      option.hidden = !!own && option.value in strengths && strengths[option.value] !== own;
+      option.hidden = !!own && option.value in strengths && option.dataset.group === group && strengths[option.value] !== own;
     });
     var allowed = levels[model.value] || [];
     Array.prototype.forEach.call(effort.options, function (option) {
@@ -38,8 +49,9 @@
     var strength = picker.querySelector('select[id$="-strength"]');
     var strengths = read(strength, "strengths") || {};
     if (!model || strengths[model.value] === strength.value) return;
+    var group = groupOf(model, model.value);
     var first = Array.prototype.find.call(model.options, function (option) {
-      return strengths[option.value] === strength.value;
+      return option.dataset.group === group && strengths[option.value] === strength.value;
     });
     if (!first) return;
     model.value = first.value;

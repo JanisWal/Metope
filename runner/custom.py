@@ -15,16 +15,30 @@ from . import egress, tokens
 
 def verify(api_key: str, endpoint: str, lan: bool = False, resolve=socket.getaddrinfo) -> str:
     """"ok", "refused" (401/403), "address" (not allowed or not a valid address) or "error" (not reachable)."""
+    return _ask(api_key, endpoint, lan, resolve)[0]
+
+
+def listing(api_key: str, endpoint: str, lan: bool = False, resolve=socket.getaddrinfo) -> list[dict]:
+    """The models the API lists (`GET <address>/models`, "data"); OSError when it can not be asked."""
+    result, data = _ask(api_key, endpoint, lan, resolve)
+    listed = data.get("data") if isinstance(data, dict) else data
+    if result != "ok" or not isinstance(listed, list):
+        raise OSError(f"model list of a further AI: {result}")
+    return [m for m in listed if isinstance(m, dict)]
+
+
+def _ask(api_key: str, endpoint: str, lan: bool, resolve):
+    """(result as in verify, the parsed answer)."""
     target = egress.Target.of(endpoint, lan) if tokens.ENDPOINT.fullmatch(endpoint or "") else None
     if target is None:
-        return "address"
+        return "address", None
     try:
         addresses = [info[4][0] for info in resolve(target.host, target.port, type=socket.SOCK_STREAM)]
     except OSError:
-        return "error"
+        return "error", None
     allowed = [a for a in addresses if egress.is_public(a) or (lan and egress.home_address(a))]
     if not allowed or len(allowed) != len(addresses):
-        return "address"
+        return "address", None
     host = target.host if target.port in (80, 443) else f"{target.host}:{target.port}"
     auth = "" if api_key == tokens.NO_KEY else f"Authorization: Bearer {api_key}\r\n"
     request = (f"GET {target.base}/models HTTP/1.1\r\nHost: {host}\r\nAccept: application/json\r\n{auth}"
@@ -37,18 +51,18 @@ def verify(api_key: str, endpoint: str, lan: bool = False, resolve=socket.getadd
         sock.sendall(request)
         answer = http.client.HTTPResponse(sock)
         answer.begin()
-        body = answer.read(200_000)
+        body = answer.read(4_000_000)
     except (OSError, ssl.SSLError, http.client.HTTPException):
-        return "error"
+        return "error", None
     finally:
         if sock is not None:
             sock.close()
     if answer.status in (401, 403):
-        return "refused"
+        return "refused", None
     if answer.status != 200:
-        return "error"
+        return "error", None
     try:
-        json.loads(body)
+        data = json.loads(body)
     except ValueError:
-        return "error"
-    return "ok"
+        return "error", None
+    return "ok", data

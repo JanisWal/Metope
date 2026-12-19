@@ -1,4 +1,4 @@
-/* Project page: the cycle of stations on the left, the board in the middle. Design: DESIGN.md 10b. */
+/* Project page: the cycle of stations on the left, the board in the middle. Design: catalogue 3.3, 10b. */
 
 :root {
   /* The soft glowing line that separates things on this page: strong in the middle, gone at both ends. */
@@ -73,8 +73,7 @@ html[data-view] .boardwrap:not([hidden]) { visibility: hidden; }   /* until stat
 .card-title .card-details { display: block; margin-top: 6px; font-size: 0.84rem; font-weight: 400; line-height: 1.45; color: var(--muted); white-space: pre-line; user-select: text; }
 @media (prefers-reduced-motion: reduce) { .card-title.has-details .card-text::after { transition: none; } }
 .card-btn { position: relative; flex: none; width: 32px; height: 32px; min-width: 32px; min-height: 32px; color: var(--muted); background: none; border-color: transparent; box-shadow: none; }
-/* The cross of a window without a form sits at the top left, on the side of the back button: one place to go back, one level at a time (11.12.2026, NORMEN.md Positionen). */
-:is(header, .viewer-head) > .card-btn[data-close] { order: -1; }
+/* The cross of a window without a form sits at the top right, where it is in other programs (18.12.2026, catalogue 1.6, positions). */
 .card-btn svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .card-btn:hover { transform: none; color: var(--text); }
 .card-btn.quiet { opacity: 0; transition: opacity 0.2s, color 0.2s; }
@@ -103,7 +102,7 @@ html[data-view] .boardwrap:not([hidden]) { visibility: hidden; }   /* until stat
 .trash-title { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
 .trash-title small { display: block; font-size: 0.78rem; font-weight: 500; color: var(--muted); }
 
-/* ===== Manager view: the second view of the page, tiles of the manager (DESIGN.md 10b) ===== */
+/* ===== Manager view: the second view of the page, tiles of the manager (catalogue 3.3, 10b) ===== */
 /* Three columns as sketched: status and devices | checks and files | chat above "waiting for you". The
    tall tiles (m-grow, m-chat) take the free height, so files and devices are "dynamic". */
 .manager { min-width: 0; display: grid; grid-template-columns: minmax(0, 1.22fr) minmax(0, 1.2fr) minmax(0, 1.6fr); gap: calc(var(--space) * 3); align-items: stretch; }
@@ -212,6 +211,19 @@ html .card.drag-clone::after { display: none; }
 .chat-msg.failed .chat-text { color: var(--error); }
 .chat-msg.wait .chat-text { color: var(--muted); }
 .chat-who { font-size: 0.68rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+/* The line of the name: when it was said and the small tools, there on pointing at the message (the room is kept, so
+   nothing moves). Without a pointer (touch) they stay visible. */
+.chat-head { display: flex; align-items: center; gap: 5px; }
+.chat-time { font-size: 0.68rem; color: var(--muted); white-space: nowrap; }
+.chat-tools { display: flex; gap: 2px; margin: -5px -6px -5px auto; padding-left: 10px; }
+.chat-tools .card-btn { width: 24px; height: 24px; min-width: 24px; min-height: 24px; padding: 0; border-radius: var(--radius-round); }
+.chat-tools .card-btn svg { width: 14px; height: 14px; }
+.chat-tools .card-btn::after { inset: -2px; }
+.chat-time, .chat-tools { opacity: 0; transition: opacity 0.2s; }
+.chat-msg:hover .chat-time, .chat-msg:hover .chat-tools, .chat-msg:focus-within .chat-time, .chat-msg:focus-within .chat-tools { opacity: 1; }
+@media (hover: none) { .chat-time, .chat-tools { opacity: 1; } }
+.chat-quote { display: flex; align-items: center; gap: 8px; font-size: 0.8rem; color: var(--muted); padding: 0 6px; }
+.chat-quote span { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .chat-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .chat-text a { color: var(--accent); text-underline-offset: 3px; }
 .chat-code { position: relative; }
@@ -219,6 +231,18 @@ html .card.drag-clone::after { display: none; }
 .chat-text pre { margin: 6px 0; padding: 8px 10px; overflow-x: auto; overscroll-behavior: contain; white-space: pre; background: var(--field); border: var(--bw) solid var(--glass-border); border-radius: var(--radius-md); font-size: 0.8rem; box-shadow: var(--inset); }
 .chat-text code { font-family: var(--font-mono); font-size: 0.85em; }
 .chat-text strong { font-weight: 700; }
+/* Markdown in an answer (core.js markdown): compact blocks, no gap above the first and below the last one. */
+.chat-text p, .chat-text ul, .chat-text ol, .chat-text blockquote, .chat-text .md-table, .chat-text .chat-code { margin: 6px 0; }
+.chat-text h1, .chat-text h2, .chat-text h3, .chat-text h4 { margin: 10px 0 4px; font-size: 1.04em; font-weight: 700; line-height: 1.3; }
+.chat-text h1 { font-size: 1.18em; } .chat-text h2 { font-size: 1.1em; }
+.chat-text > :first-child { margin-top: 0; } .chat-text > :last-child { margin-bottom: 0; }
+.chat-text ul, .chat-text ol { padding-left: 1.3em; white-space: normal; }
+.chat-text blockquote { margin-left: 0; margin-right: 0; padding-left: 10px; border-left: 3px solid var(--glass-border); color: var(--muted); }
+.chat-text hr { border: 0; border-top: var(--bw) solid var(--glass-border); margin: 8px 0; }
+.chat-text .chat-code pre { margin: 0; }
+.md-table { overflow-x: auto; overscroll-behavior: contain; }
+.chat-text table { border-collapse: collapse; white-space: normal; font-size: 0.92em; }
+.chat-text th, .chat-text td { padding: 4px 8px; text-align: left; border: var(--bw) solid var(--glass-border); }
 /* The thoughts of the AI above its answer (chat.js): a quiet line that opens and folds them, the text muted and
    indented by a thin line, scrolling inside so a long train of thought never makes the chat long. */
 .chat-think {
@@ -472,6 +496,8 @@ dialog.archive-day[open] { display: flex; flex-direction: column; width: min(760
 .viewer-body .viewer-pdf { display: block; width: 100%; height: 100%; border: 0; border-radius: var(--radius-sm); background: var(--pdf-paper); box-shadow: var(--shadow); }
 /* Code and data in the reader: fixed-width, lines as they are; CSV and TSV as a table that scrolls both ways. */
 .reader-body.code { font-family: var(--font-mono); font-size: 0.84rem; line-height: 1.5; white-space: pre; overflow-wrap: normal; tab-size: 4; }
+.reader-body .md-table table { border-collapse: collapse; }
+.reader-body .md-table th, .reader-body .md-table td { padding: 5px 10px; text-align: left; border: var(--bw) solid var(--glass-border); }
 .reader-body.sheet table { border-collapse: collapse; font-size: 0.84rem; font-variant-numeric: tabular-nums; }
 .reader-body.sheet th, .reader-body.sheet td { padding: 5px 10px; border: var(--bw) solid var(--file-line, color-mix(in srgb, var(--text) 16%, transparent)); text-align: left; white-space: nowrap; }
 .reader-body.sheet th { position: sticky; top: 0; background: color-mix(in srgb, var(--bg) 92%, var(--accent)); font-weight: 700; }
@@ -484,7 +510,7 @@ dialog.archive-day[open] { display: flex; flex-direction: column; width: min(760
 .reader-body > :first-child { margin-top: 0; }
 .reader-body h1, .reader-body h2, .reader-body h3, .reader-body h4 { margin: 1.2em 0 0.4em; letter-spacing: -0.02em; line-height: 1.2; }
 .reader-body h1 { font-size: 1.7rem; } .reader-body h2 { font-size: 1.35rem; } .reader-body h3 { font-size: 1.1rem; } .reader-body h4 { font-size: 1rem; }
-.reader-body p, .reader-body ul, .reader-body ol, .reader-body blockquote, .reader-body pre { margin: 0 0 0.9em; }
+.reader-body p, .reader-body ul, .reader-body ol, .reader-body blockquote, .reader-body pre, .reader-body .md-table, .reader-body .chat-code { margin: 0 0 0.9em; }
 .reader-body p { white-space: pre-line; }
 .reader-body ul, .reader-body ol { padding-left: 1.4em; }
 .reader-body blockquote { padding: 2px 0 2px 12px; border-left: 3px solid var(--file-line-hover); color: var(--muted); }
@@ -715,7 +741,7 @@ body[data-open-view]:not([data-open-view="board"]) .drawer-extra[aria-controls="
 /* The terminal: --term-bg and --term-fg are design variables (a later skin may change them). */
 :root { --term-bg: #1b1410; --term-fg: #f6e6d8; --led-white: #fff8f0; }
 /* The terminal of a device: one palette per kind of system, chosen by the device's system (devshell.js). bg, fg, cursor and
-   selection, then the 16 ANSI colours in their usual order. A skin may replace any of them (NORMEN.md N-16). */
+   selection, then the 16 ANSI colours in their usual order. A skin may replace any of them (norm N-16). */
 :root { --font-term: "Hub Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --term-windows-bg: #0c0c0c; --term-windows-fg: #cccccc; --term-windows-cursor: #ffffff; --term-windows-select: #264f78; --term-windows-0: #0c0c0c; --term-windows-1: #c50f1f; --term-windows-2: #13a10e; --term-windows-3: #c19c00; --term-windows-4: #0037da; --term-windows-5: #881798; --term-windows-6: #3a96dd; --term-windows-7: #cccccc; --term-windows-8: #767676; --term-windows-9: #e74856; --term-windows-10: #16c60c; --term-windows-11: #f9f1a5; --term-windows-12: #3b78ff; --term-windows-13: #b4009e; --term-windows-14: #61d6d6; --term-windows-15: #f2f2f2;
   --term-macos-bg: #000000; --term-macos-fg: #f2f2f2; --term-macos-cursor: #c7c7c7; --term-macos-select: #3b4a6b; --term-macos-0: #000000; --term-macos-1: #990000; --term-macos-2: #00a600; --term-macos-3: #999900; --term-macos-4: #0000b2; --term-macos-5: #b200b2; --term-macos-6: #00a6b2; --term-macos-7: #bfbfbf; --term-macos-8: #666666; --term-macos-9: #e50000; --term-macos-10: #00d900; --term-macos-11: #e5e500; --term-macos-12: #0000ff; --term-macos-13: #e500e5; --term-macos-14: #00e5e5; --term-macos-15: #e5e5e5;
@@ -815,7 +841,7 @@ body[data-open-view]:not([data-open-view="board"]) .drawer-extra[aria-controls="
 .wiz-nav { margin-top: 20px; }
 @media (prefers-reduced-motion: reduce) { .wiz-dots li { transition: none; } }
 
-/* --- One folder tree and labels in the file tile (`file-tags`; DESIGN.md "Kachel Dateien").
+/* --- One folder tree and labels in the file tile (`file-tags`; catalogue part 3 "Kachel Dateien").
    "All" goes folder by folder: the path line has the look of the tabs (field with an inner shadow and blur), the
    open step is the same glass streak with its glow, the back arrow leads out. A label tab is a flat list with the
    folder under each name. Enlarged tile: the explorer, the tree of folders on the left (each one opened on its own),
@@ -987,7 +1013,7 @@ button.p-ai.resting { color: var(--muted); text-decoration: line-through; text-d
 .role-view .r-head header .m-chat-tools { flex-wrap: nowrap; }
 /* "What to look at" of the reviewer: the download arrow sits next to the "i"; a file dragged over the tile lights its
    frame (the same accent as dropping a file on the files tile). */
-.r-focus header .r-focus-down { width: 30px; height: 30px; margin-left: -4px; color: var(--muted); }
+.r-focus header .r-focus-down { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; min-width: 36px; min-height: 36px; margin-left: -4px; color: var(--muted); }   /* a link, not a button: centred by hand, as big as the "i" beside it */
 .r-focus header .r-focus-down:hover { color: var(--text); }
 .r-focus header .r-focus-down svg { width: 16px; height: 16px; }
 .r-focus textarea { min-height: 110px; margin-top: 0; font-family: var(--font-mono); font-size: 0.84rem; }

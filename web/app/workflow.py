@@ -133,12 +133,22 @@ def after_merge(ok: bool, returns: int, manual_check: bool) -> Step:
     return decision("merging", returns, manual_check, "merge")
 
 
-def after_decision(choice: str, stage: str, returns: int, manual_check: bool, changed: bool) -> Step:
+def can_accept(changed: bool, why: str) -> bool:
+    """Whether "accept as it is" fits a task that waits for a decision: only when there is work to take, or when the
+    programmer reported done and the task needed no change ("nothing"). A failed or stopped run without a change is never
+    done (run report 18.12.2026: tasks showed done while the programmer had failed)."""
+    return changed or why == "nothing"
+
+
+def after_decision(choice: str, stage: str, returns: int, manual_check: bool, changed: bool, why: str = "") -> Step:
     """The user's decision on a task that waits for one. again: the stage where it stands runs once more, with a fresh
-    count of returns; accept: the work as it is goes into main (to be checked by hand); cancel: it is dropped."""
+    count of returns; accept: the work as it is goes into main (to be checked by hand), only where `can_accept`;
+    cancel: it is dropped."""
     if choice == "again":
         return Step(stage, "", 0, manual_check)
     if choice == "accept":
+        if not can_accept(changed, why):
+            raise ValueError("Nichts zu übernehmen")
         return Step("merging" if changed else "done", "", returns, True)
     if choice == "cancel":
         return Step("cancelled", "", returns, manual_check)

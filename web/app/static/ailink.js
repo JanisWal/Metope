@@ -31,6 +31,23 @@
     }).catch(function () { button.disabled = false; });
   });
 
+  // The rows of the AIs as the server draws them now (a new AI, what each one used); the open list stays open.
+  function refreshRows(extra) {
+    var list = document.getElementById("ai-more"), wasOpen = !!list && !list.hidden;
+    return window.Metope.swap(["ai-services"].concat(extra || [])).then(function (fresh) {
+      var more = document.getElementById("ai-more"), arrow = document.getElementById("ai-toggle");
+      if (wasOpen && more && arrow) { more.hidden = false; arrow.setAttribute("aria-expanded", "true"); }
+      if (window.Metope.equalizeTiles) window.Metope.equalizeTiles();
+      if (window.Metope.refreshPickers) window.Metope.refreshPickers(fresh);
+    });
+  }
+  // While the settings are open the numbers follow on their own: what an AI used must not wait for a reload.
+  var settings = document.getElementById("settings");
+  if (settings && document.getElementById("ai-services")) {
+    window.Metope.live({ every: 10000, when: function () { return settings.classList.contains("open"); },
+      run: function () { return refreshRows(document.getElementById("usage-dialog") ? ["usage-dialog"] : []); } });
+  }
+
   // What an AI used (ui._usage_dialog): the button of its row opens the window with its block and, below, all AIs.
   // The switch at the top shows tokens or time (data-mode of the window, CSS shows one of the two numbers), the small
   // switch above the splits shows one split at a time. The bars grow from nothing whenever what is shown changes
@@ -120,7 +137,7 @@
       Metope.send("/ai/" + provider + "/status")
         .then(function (data) {
           if (!dialog.open || !data.ok) return;
-          if (data.status === "connected") { stop(); show("done"); return; }
+          if (data.status === "connected") { stop(); show("done"); refreshRows().catch(function () { changed = true; }); return; }
           // ChatGPT: the server shows the link and the one-time code of the sign-in at OpenAI (ui.DEVICE_DIALOG)
           if (data.url && data.code && steps.device) {
             var link = dialog.querySelector("[data-device-link]");

@@ -9,6 +9,7 @@ The runner takes the questions from `claim_next` and reports the answers with `f
 the user comes from the database (the message), never from the runner's request. Every user keeps at
 most MAX_STORED messages (the oldest go first) and can delete the history from the menu (`delete_all`).
 """
+import re
 import sqlite3
 import time
 from dataclasses import dataclass, field
@@ -30,7 +31,7 @@ MODES = ("all", "apart")   # what a user may choose; "brief" (no tools) and "sor
 NET_TO_MODE = {"together": "all", "apart": "apart"}
 # Why a question failed, read from the reason the runner sent (show a short text, not what Claude
 # Code says). The reason stays in the answer column for looking into problems; the page only gets the kind.
-FAILURES = ("auth", "timeout", "steps", "limit", "server", "plan", "other")
+FAILURES = ("auth", "timeout", "steps", "limit", "server", "plan", "unavailable", "unusable", "other")
 # A question whose AI fails like this goes to the user's next AI (aichoice.order_in), the kinds and
 # their patterns are shared with the agent runs (failures.py).
 FALLBACK_KINDS = failures.SWITCH
@@ -259,8 +260,17 @@ def add_thoughts(chat_id: int, text: str) -> bool:
         return False
     with db.connect() as conn:
         cur = conn.execute("UPDATE chat_messages SET thoughts = substr(thoughts || ?, 1, ?)"
-                           " WHERE id = ? AND status = 'running'", (text, MAX_THOUGHTS, chat_id))
+                           " WHERE id = ? AND status = 'running'", (agents.stamped(text, time.time()), MAX_THOUGHTS, chat_id))
+        if cur.rowcount == 1:   # a further AI nobody knew to think shows thoughts: it does
+            row = conn.execute("SELECT user_id, model FROM chat_messages WHERE id = ?", (chat_id,)).fetchone()
+            models.saw_thinking(conn, row["user_id"], row["model"])
     return cur.rowcount == 1
+
+
+def _understood(answer: str) -> str:
+    """The manager's answer without everything the hub reads from it (memory tags, device requests, board items,
+    questions): what is left is text for the user (reply.unusable)."""
+    return reply.parse(reply.device_asks(memory.parse_answer(answer).text)[0]).text
 
 
 def finish(chat_id: int, ok: bool, answer: str, tokens_in: int = 0, tokens_out: int = 0,
@@ -284,13 +294,39 @@ def finish(chat_id: int, ok: bool, answer: str, tokens_in: int = 0, tokens_out: 
                      role="chef", ref=chat_id, tokens_in=tokens_in, tokens_out=tokens_out, cache_read=cache[0],
                      cache_write=cache[1], partial=partial,
                      seconds=int(time.time()) - (row["started_at"] or int(time.time())))
+        can_ask = prompts.UNUSABLE_NOTE not in (row["extra"] or "") and row["rounds"] < memory.READ_ROUNDS
+        why = (reply.unusable(answer, chat=True, understood=_understood(answer), strict=can_ask)
+               if ok and row["kind"] == "chat" else "")
         if row["kind"] == "chat":
             thoughts = f"\n\n--- thoughts ---\n{row['thoughts']}" if row["thoughts"] else ""
             events.note(conn, row["project_id"], "chat_answer", text=(answer or "") + thoughts, chat=chat_id, ok=ok,
-                        tokens_in=tokens_in, tokens_out=tokens_out, cached=cache[0])
+                        ai=row["provider"], model=row["model"], tokens_in=tokens_in, tokens_out=tokens_out,
+                        cached=cache[0], failure="unusable" if why else ("" if ok else failure_kind(answer)))
     if tools is not None:   # the tools the program named at its start (toolcheck.py)
         toolcheck.record(row["provider"], tools[0], tools[1])
     with db.connect() as conn:
+        # An answer with nothing to use (reply.unusable), from any AI: the same AI is asked once more with a note. The
+        # second answer is shown if it holds text for a person; only one without any counts as failed, and the user's
+        # next AI takes over (failures.SWITCH)
+        if why and can_ask:
+            extra = (row["extra"] + "\n\n" if row["extra"] else "") + prompts.UNUSABLE_NOTE
+            conn.execute("UPDATE chat_messages SET status = 'queued', extra = ?, rounds = rounds + 1,"
+                         " tokens_in = tokens_in + ?, tokens_out = tokens_out + ?, created_at = ? WHERE id = ?",
+                         (extra[:memory.MAX_REQUESTED * 2], tokens_in, tokens_out, int(time.time()), chat_id))
+            return True
+        if why:   # the next AI starts without the note meant for this one, and may be asked once more itself
+            ok, answer = False, failures.unusable(why)
+            conn.execute("UPDATE chat_messages SET extra = trim(replace(extra, ?, '')) WHERE id = ?",
+                         (prompts.UNUSABLE_NOTE, chat_id))
+        # its steps or its time ran out before an answer, with any AI: the same AI once more, told to answer from what it
+        # found (the hub's own loop asks for that at its last step already, the programs of the others can not)
+        if (not ok and row["kind"] == "chat" and failure_kind(answer) in ("steps", "timeout")
+                and prompts.LIMIT_NOTE not in (row["extra"] or "") and row["rounds"] < memory.READ_ROUNDS):
+            extra = (row["extra"] + "\n\n" if row["extra"] else "") + prompts.LIMIT_NOTE
+            conn.execute("UPDATE chat_messages SET status = 'queued', extra = ?, rounds = rounds + 1,"
+                         " tokens_in = tokens_in + ?, tokens_out = tokens_out + ?, created_at = ? WHERE id = ?",
+                         (extra[:memory.MAX_REQUESTED * 2], tokens_in, tokens_out, int(time.time()), chat_id))
+            return True
         # quota or sign-in of the plan: the user's key first, if he allows it (only plan -> key, never back: no loop)
         if not ok and row["credential"] == "plan" and failure_kind(answer) in ("limit", "auth"):
             other_way = credentials.next_way(conn, row["user_id"], row["provider"], "chat", row["credential"])
@@ -304,6 +340,9 @@ def finish(chat_id: int, ok: bool, answer: str, tokens_in: int = 0, tokens_out: 
         if not ok and failure_kind(answer) in FALLBACK_KINDS:      # lost sign-in or quota: the user's next AI
             other = _next_ai(conn, row, row["provider"])
             if other is not None:
+                code = re.search(r"HTTP \d{3}|not reachable(: \w+)?", answer or "")   # the kind of failure, no contents
+                print(f"chat {chat_id}: {row['provider']} failed ({failure_kind(answer)}"
+                      f"{', ' + code.group(0) if code else ''}), {other} takes over", flush=True)
                 _switch(conn, row, other, row["provider"])
                 conn.execute("UPDATE chat_messages SET status = 'queued', tokens_in = tokens_in + ?,"
                              " tokens_out = tokens_out + ?, created_at = ? WHERE id = ?",

@@ -255,7 +255,14 @@
     watchers.push(watcher);
     return { soon: function () { watcher.due = Date.now(); } };
   }
-  setInterval(function () {
+  // A click anywhere (a tab switch, a button) makes every part look again within a moment, not only at the next turn
+  // of its own interval.
+  function lookSoon() {
+    var due = Date.now() + 600;
+    watchers.forEach(function (w) { if (w.due > due) w.due = due; });
+  }
+  document.addEventListener("click", lookSoon, true);
+  function tick() {
     if (!watchers.length || document.hidden) return;
     var now = Date.now(), calm = quiet();
     watchers.forEach(function (w) {
@@ -263,11 +270,28 @@
       var o = w.options;
       if (o.when && !o.when()) { w.due = now + (value(o.every) || 10000); return; }
       w.busy = true;
+      w.since = now;
       var done = function () { w.busy = false; w.due = Date.now() + (value(o.every) || 10000); };
       var job = o.run ? o.run() : swap(value(o.parts) || []);
       Promise.resolve(job).then(done, done);
     });
-  }, 1000);
+  }
+  setInterval(tick, 1000);
+  // Back in the window or the tab (also from another program, where the tab never counted as hidden): every part looks
+  // at once. A look that has hung since before (a sleeping computer) does not block the next one. Parts with their own
+  // timer (the chat) listen to "metope:back".
+  var cameBack = 0;
+  function back() {
+    var now = Date.now();
+    if (document.hidden || now - cameBack < 1000) return;   // focus and visibility arrive together
+    cameBack = now;
+    watchers.forEach(function (w) { if (w.busy && now - w.since > 8000) w.busy = false; w.due = now; });
+    tick();
+    document.dispatchEvent(new CustomEvent("metope:back"));
+  }
+  document.addEventListener("visibilitychange", back);
+  window.addEventListener("focus", back);
+  window.addEventListener("pageshow", function (event) { if (event.persisted) back(); });
 
   var holds = 0, stays = 0, waiting = null;
   // An upload goes on in this page, so leaving it would end it (the browser sends the file, the server cannot fetch it).
@@ -532,6 +556,67 @@
     if (last < text.length) target.appendChild(document.createTextNode(text.slice(last)));
   }
 
+  // Markdown blocks (headings, lists, quotes, code boxes, tables); the marks inside a line go through rich. DOM nodes only.
+  // For chat answers, the chat archive and the file reader.
+  var BLOCK_START = /^(\s*```|#{1,4}\s|\s*[-*+]\s+|\s*\d+[.)]\s+|>\s?|\s*\|.*\|\s*$|\s*([-*_])\2{2,}\s*$)/;
+  var TABLE_RULE = /^\s*\|(\s*:?-+:?\s*\|)+\s*$/;
+  function cells(line) { return line.trim().replace(/^\||\|$/g, "").split("|").map(function (c) { return c.trim(); }); }
+  function markdown(target, text) {
+    var lines = text.replace(/\r\n?/g, "\n").split("\n");
+    var i = 0;
+    function add(tag, parent) { var node = document.createElement(tag); (parent || target).appendChild(node); return node; }
+    while (i < lines.length) {
+      var line = lines[i];
+      var m;
+      if (/^\s*```/.test(line)) {
+        var code = [];
+        i++;
+        while (i < lines.length && !/^\s*```/.test(lines[i])) code.push(lines[i++]);
+        i++;
+        var box = add("div");   // a code box copies with one click
+        box.className = "copy-box chat-code";
+        var inner = add("code", add("pre", box));
+        inner.textContent = code.join("\n");
+        inner.dataset.copyText = "";
+        box.appendChild(copyButton());
+      } else if ((m = /^(#{1,4})\s+(.*)$/.exec(line))) {
+        rich(add("h" + m[1].length), m[2]);
+        i++;
+      } else if (/^\s*([-*_])\1{2,}\s*$/.test(line)) {
+        add("hr");
+        i++;
+      } else if (/^\s*\|.*\|\s*$/.test(line) && TABLE_RULE.test(lines[i + 1] || "")) {
+        var wrap = add("div");
+        wrap.className = "md-table";
+        var table = add("table", wrap);
+        var head = add("tr", add("thead", table));
+        cells(line).forEach(function (c) { rich(add("th", head), c); });
+        var body = add("tbody", table);
+        for (i += 2; i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i]); i++) {
+          var row = add("tr", body);
+          cells(lines[i]).forEach(function (c) { rich(add("td", row), c); });
+        }
+      } else if (/^\s*[-*+]\s+/.test(line) || /^\s*\d+[.)]\s+/.test(line)) {
+        var ordered = /^\s*\d+[.)]\s+/.test(line);
+        var list = add(ordered ? "ol" : "ul");
+        if (ordered) list.start = parseInt(line, 10);
+        var item = ordered ? /^\s*\d+[.)]\s+/ : /^\s*[-*+]\s+/;
+        while (i < lines.length && item.test(lines[i])) { rich(add("li", list), lines[i].replace(item, "")); i++; }
+      } else if (/^>\s?/.test(line)) {
+        var quote = [];
+        while (i < lines.length && /^>\s?/.test(lines[i])) quote.push(lines[i++].replace(/^>\s?/, ""));
+        rich(add("blockquote"), quote.join("\n"));
+      } else if (!line.trim()) {
+        i++;
+      } else {
+        var para = [line];
+        i++;
+        while (i < lines.length && lines[i].trim() && !BLOCK_START.test(lines[i])) para.push(lines[i++]);
+        rich(add("p"), para.join("\n"));
+      }
+    }
+  }
+
   // A button with an optional sign (SVG of the page's own icons) and an optional label.
   function iconButton(cls, text, svg) {
     var b = document.createElement("button");
@@ -550,7 +635,7 @@
     return span;
   }
 
-  window.Metope = Object.assign(window.Metope || {}, { timeLeft: timeLeft, validate: validate, clear: clear, reload: reload, swap: swap, act: act, live: live, hold: hold, copyButton: copyButton, send: send, ask: ask, seal: seal, must: must, fields: fields, say: say, rich: rich, iconButton: iconButton, dots: dots });
+  window.Metope = Object.assign(window.Metope || {}, { timeLeft: timeLeft, validate: validate, clear: clear, reload: reload, swap: swap, act: act, live: live, hold: hold, copyButton: copyButton, send: send, ask: ask, seal: seal, must: must, fields: fields, say: say, rich: rich, markdown: markdown, iconButton: iconButton, dots: dots });
 
   document.addEventListener("submit", function (event) {
     var form = event.target;

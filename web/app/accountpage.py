@@ -5,7 +5,7 @@ It uses the rows of the system block (system.css), so it looks like the administ
 plain). How the page is laid out is to be talked over again."""
 from html import escape as esc
 
-from . import i18n, ui
+from . import db, i18n, models, ui
 from .icons import icon
 from .layout import fill
 from .users import User
@@ -32,6 +32,11 @@ ACCOUNT = """<div class="admin-wrap one acc-wrap">
       <div class="sys-row acc-chat" data-url="/account/chat-start">
         <span class="sys-name">%t.account_chat_start%</span>
         %CHAT_SEG%
+        <p class="error" role="alert" hidden>%t.err_network%</p>
+      </div>
+      <div class="sys-row acc-lists" data-url="/account/model-lists">
+        <span class="sys-name">%t.account_lists%</span>
+        %LISTS_SEG%
         <p class="error" role="alert" hidden>%t.err_network%</p>
       </div>
       <form class="sys-row sys-action" method="get" action="/password">
@@ -106,6 +111,8 @@ def render(user: User) -> str:
     lang = user.language
     t = lambda key: i18n.t(lang, key)   # noqa: E731
     owner = user.role == "owner"
+    with db.connect() as conn:
+        full = models.lists_full(conn, user.id)
     return fill(
         ACCOUNT, lang,
         NAME_VALUE=esc(user.display_name or ""), NAME_SHOWN=esc(user.name),
@@ -114,6 +121,8 @@ def render(user: User) -> str:
         CHAT_SEG=ui.segment("acc-seg", "data-value", [("1", t("account_chat_now"), user.chat_autostart),
                                                      ("0", t("account_chat_ask"), not user.chat_autostart)],
                             t("account_chat_start")),
+        LISTS_SEG=ui.segment("acc-seg", "data-value", [("1", t("account_lists_short"), not full),
+                                                      ("0", t("account_lists_full"), full)], t("account_lists")),
         DELETE="" if owner else DELETE_ROW.replace("%LABEL%", esc(t("account_delete"))),
         TOTP_STATE="on" if user.totp_on else "off", TOTP_LABEL=esc(t("totp_off" if user.totp_on else "totp_on")),
         COPY=ui.copy_button(lang),

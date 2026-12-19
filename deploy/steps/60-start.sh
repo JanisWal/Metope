@@ -19,6 +19,9 @@ if [ "$MODE" = install ]; then
   note "Die Einrichtung ist eine Stunde lang offen (danach den Server neu starten: sudo reboot)."
 else
   say "Aktualisiert"
+  # what an update leaves behind fills the card: images nobody uses any more and build cache older than three days
+  docker image prune -f >/dev/null 2>&1 || true
+  docker builder prune -f --filter until=72h >/dev/null 2>&1 || true
 fi
 if [ -e "$REBOOT_MARK" ]; then
   note "Einmal neu starten, damit die Speichergrenzen gelten: sudo reboot"

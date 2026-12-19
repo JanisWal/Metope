@@ -13,26 +13,68 @@
   var url = "/projects/" + projectId + "/chat";
   var timer = null;
 
-  // ```code``` blocks become <pre><code>, the rest goes through Metope.rich.
-  function fillBlocks(target, text) {
-    var fence = /```[^\n]*\n?([\s\S]*?)```/g;
-    var last = 0;
-    var m;
-    while ((m = fence.exec(text))) {
-      if (m.index > last) Metope.rich(target, text.slice(last, m.index));
-      var pre = document.createElement("pre");
-      var code = document.createElement("code");
-      code.textContent = m[1].replace(/\n$/, "");
-      pre.appendChild(code);
-      code.dataset.copyText = "";
-      var box = document.createElement("div");   // a code block copies with one click (core.js)
-      box.className = "copy-box chat-code";
-      box.appendChild(pre);
-      if (window.Metope.copyButton) box.appendChild(window.Metope.copyButton());
-      target.appendChild(box);
-      last = fence.lastIndex;
+  // Under the name of each message, on pointing at it: when it was said, copy, reply, and on the own
+  // questions "send again". A reply puts the quoted message in front of what is typed next.
+  var quoteBox = document.getElementById("chat-quote"), quoted = "";
+  function quote(text) {
+    quoted = text;
+    quoteBox.hidden = !text;
+    quoteBox.querySelector("span").textContent = text.replace(/\s+/g, " ").slice(0, 200);
+    if (text) input.focus();
+  }
+  quoteBox.querySelector("button").addEventListener("click", function () { quote(""); });
+
+  // Under an hour "vor 5 Min", the same day "vor 3 Std, 14:05", older only the date.
+  function when(at) {
+    var then = new Date(at * 1000), now = new Date(), lang = document.documentElement.lang;
+    var minutes = Math.floor((now - then) / 60000);
+    if (minutes < 1) return box.dataset.now;
+    if (minutes < 60) return box.dataset.agoMin.replace("{n}", minutes);
+    if (then.toDateString() === now.toDateString())
+      return box.dataset.agoHour.replace("{n}", Math.floor(minutes / 60)) + ", " + then.toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" });
+    var shape = { day: "2-digit", month: "2-digit" };
+    if (then.getFullYear() !== now.getFullYear()) shape.year = "numeric";
+    return then.toLocaleDateString(lang, shape);
+  }
+
+  function addHead(item, at, text, resend) {
+    var head = document.createElement("span");
+    head.className = "chat-head copy-box";
+    head.appendChild(item.querySelector(".chat-who"));
+    var time = document.createElement("span");
+    time.className = "chat-time";
+    function tell() { time.textContent = "· " + when(at); }
+    tell();
+    item.addEventListener("pointerenter", tell);
+    head.appendChild(time);
+    var raw = document.createElement("span");
+    raw.hidden = true;
+    raw.setAttribute("data-copy-text", "");
+    raw.textContent = text;
+    head.appendChild(raw);
+    var tools = document.createElement("span");
+    tools.className = "chat-tools";
+    var copy = document.getElementById("copy-tpl");
+    if (copy) tools.appendChild(copy.content.firstElementChild.cloneNode(true));
+    var actions = document.getElementById("chat-actions-tpl").content;
+    var reply = actions.querySelector("[data-reply]").cloneNode(true);
+    reply.addEventListener("click", function () { quote(text); });
+    tools.appendChild(reply);
+    if (resend) {
+      var again = actions.querySelector("[data-retry]").cloneNode(true);
+      again.addEventListener("click", function () {
+        again.disabled = true;
+        var data = new FormData(form);
+        data.set(input.name, text);
+        Metope.send(url, data).then(function (r) {
+          if (r.ok) load(); else { again.disabled = false; problem(r.message || ""); }
+        }).catch(function () { again.disabled = false; });
+      });
+      tools.appendChild(again);
     }
-    if (last < text.length) Metope.rich(target, text.slice(last));
+    head.appendChild(tools);
+    item.insertBefore(head, item.firstChild);
+    return item;
   }
 
   function line(kind, who, text, rich) {
@@ -43,7 +85,7 @@
     name.textContent = who;
     var body = document.createElement("span");
     body.className = "chat-text";
-    if (rich) fillBlocks(body, text); else body.textContent = text;
+    if (rich) Metope.markdown(body, text); else body.textContent = text;
     if (kind.indexOf("wait") >= 0) {   // something is under way: the shared three dots (app.css)
       var dots = document.createElement("span");
       dots.className = "loading-dots";
@@ -90,7 +132,7 @@
     var text = document.createElement("div");
     text.className = "chat-thoughts";
     text.id = "chat-thoughts-" + m.id;
-    text.textContent = m.thoughts;
+    text.textContent = m.thoughts.replace(/(\n[ \t]*){3,}/g, "\n\n");   // no long blank stretches
     if (running) text.dataset.running = "1";
     toggle.setAttribute("aria-controls", text.id);
     function show(now, before) {
@@ -139,7 +181,7 @@
     log.textContent = "";
     var open = false;
     messages.forEach(function (m) {
-      log.appendChild(line("you", box.dataset.you, m.prompt));
+      log.appendChild(addHead(line("you", box.dataset.you, m.prompt), m.at, m.prompt, true));   // the own question can be sent again
       if (m.status === "queued" || m.status === "running") {
         open = true;
         var waiting = line("claude wait", box.dataset.claude, waitingText(m));
@@ -147,12 +189,13 @@
         log.appendChild(waiting);
       } else if (m.status === "failed") {
         // Only a short text per kind of failure (chat.FAILURES), never what Claude Code said.
-        var kind = { auth: "failAuth", timeout: "failTimeout", steps: "failSteps", limit: "failLimit", server: "failServer", plan: "failPlan" }[m.failure] || "failOther";
-        log.appendChild(line("claude failed", box.dataset.claude, box.dataset.failed + ": " + box.dataset[kind]));
+        var kind = { auth: "failAuth", timeout: "failTimeout", steps: "failSteps", limit: "failLimit", server: "failServer", plan: "failPlan", unavailable: "failUnavailable", unusable: "failUnusable" }[m.failure] || "failOther";
+        var failed = line("claude failed", box.dataset.claude, box.dataset.failed + ": " + box.dataset[kind]);
+        log.appendChild(addHead(failed, m.at, failed.querySelector(".chat-text").textContent));
       } else {
         var answer = line("claude", box.dataset.claude, m.answer, true);
         addThoughts(answer, m, false);
-        log.appendChild(answer);
+        log.appendChild(addHead(answer, m.at, m.answer));
         if (m.memory) log.appendChild(line("note", "", box.dataset.memory));   // the answer updated MEMORY.md
         // Another AI of the user answered because the first could not (aichoice.py): say which and why.
         if (m.via) log.appendChild(line("note", "", box.dataset.fallback.replace("{name}", m.via).replace("{other}", m.instead)));
@@ -222,12 +265,17 @@
     if (!input.value.trim()) { input.focus(); return; }
     problem("");
     var data = new FormData(form);
+    if (quoted) {   // the quoted message goes in front, set off as a quote
+      var part = quoted.length > 1500 ? quoted.slice(0, 1500) + " …" : quoted;
+      data.set(input.name, box.dataset.replyIntro + "\n> " + part.replace(/\n/g, "\n> ") + "\n\n" + input.value);
+    }
     Metope.send(url, data)
       .then(function (data) {
-        if (data.ok) { form.reset(); fit(); load(); } else problem(data.message || "");
+        if (data.ok) { form.reset(); quote(""); fit(); load(); } else problem(data.message || "");
       })
       .catch(function () {});
   });
 
+  document.addEventListener("metope:back", function () { clearTimeout(timer); load(); });
   load();
 })();

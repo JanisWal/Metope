@@ -123,7 +123,7 @@
     name.textContent = who;
     var body = document.createElement("span");
     body.className = "chat-text";
-    body.textContent = text;
+    if (kind.indexOf("claude") >= 0 && kind.indexOf("failed") < 0) Metope.markdown(body, text); else body.textContent = text;
     item.appendChild(name);
     item.appendChild(body);
     return item;
@@ -136,7 +136,7 @@
     day.entries.forEach(function (entry) {
       log.appendChild(line("you", list.dataset.you + " · " + time(new Date(entry.at * 1000)), entry.prompt));
       if (entry.failure) {
-        var key = { auth: "failAuth", timeout: "failTimeout", steps: "failSteps", limit: "failLimit", server: "failServer", plan: "failPlan" }[entry.failure] || "failOther";
+        var key = { auth: "failAuth", timeout: "failTimeout", steps: "failSteps", limit: "failLimit", server: "failServer", plan: "failPlan", unavailable: "failUnavailable", unusable: "failUnusable" }[entry.failure] || "failOther";
         log.appendChild(line("claude failed", list.dataset.claude, list.dataset.failed + ": " + list.dataset[key]));
       } else {
         log.appendChild(line("claude", list.dataset.claude + (entry.model ? " · " + entry.model : ""), entry.answer));

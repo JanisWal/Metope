@@ -15,6 +15,7 @@ from pathlib import Path
 from . import db
 
 ACTIONS = ("backup", "restore-check", "restore-apply", "settings", "restart", "stop", "update", "drives", "tailnet")
+DRAIN_SECONDS = 3 * 3600
 FRESH_SECONDS = 600   # a job nobody fetched within this long is void (the runner was away)
 TIMEOUT = {"backup": 3 * 3600, "restore-check": 3600, "restore-apply": 1800, "settings": 600, "restart": 600, "stop": 600,
            "update": 2 * 3600, "drives": 120, "tailnet": 900}   # an update builds the images: on a Raspberry Pi up to an hour
@@ -42,11 +43,38 @@ def request(action: str, payload: dict | None = None, user_id: int | None = None
         return cur.lastrowid
 
 
+def runs_going(conn) -> int:
+    """Runs an update waits for. A paused one (its user paused the agents) is not waited for: it starts again after."""
+    return conn.execute("SELECT COUNT(*) FROM agent_runs r JOIN agent_tasks t ON t.id = r.task_id"
+                        " JOIN projects p ON p.id = t.project_id WHERE r.status = 'running' AND NOT EXISTS"
+                        " (SELECT 1 FROM agent_settings s WHERE s.user_id = p.user_id AND s.key = 'agents.paused'"
+                        " AND s.value NOT IN ('', '0'))").fetchone()[0]
+
+
+def blocking() -> int:
+    """How many running runs a waiting update waits for."""
+    with db.connect() as conn:
+        return runs_going(conn)
+
+
+def update_waiting(conn) -> bool:
+    """An update is asked for and not started yet (or a deploy asks for a quiet hub: the file `drain` in the data
+    folder, at most DRAIN_SECONDS old): no new run starts."""
+    try:
+        if time.time() - (Path(db.DB_PATH).parent / "drain").stat().st_mtime < DRAIN_SECONDS:
+            return True
+    except OSError:
+        pass
+    return conn.execute("SELECT 1 FROM host_jobs WHERE action = 'update' AND result IS NULL"
+                        " AND taken_at IS NULL").fetchone() is not None
+
+
 def _open(conn, now: int):
     """The job that is waiting or running, if any (old ones that never ended count as failed)."""
     collect(conn)
     for row in conn.execute("SELECT id, action, created_at, taken_at FROM host_jobs WHERE result IS NULL").fetchall():
-        if row["taken_at"] is None and now - row["created_at"] > FRESH_SECONDS:
+        wait = DRAIN_SECONDS if row["action"] == "update" else FRESH_SECONDS   # an update waits for the running runs
+        if row["taken_at"] is None and now - row["created_at"] > wait:
             _end(conn, row["id"], False, {"reason": "not_taken"})
         elif row["taken_at"] is not None and now - row["taken_at"] > TIMEOUT[row["action"]]:
             _end(conn, row["id"], False, {"reason": "timeout"})
@@ -80,7 +108,7 @@ def claim_next(now: int | None = None) -> dict | None:
             backups.mark_regular(now)
     with db.connect() as conn:
         row = _open(conn, now)
-        if row is None or row["taken_at"] is not None:
+        if row is None or row["taken_at"] is not None or (row["action"] == "update" and runs_going(conn)):
             return None
         # The payload may hold a key: secure_delete makes SQLite overwrite the old text on disk instead of leaving it in
         # a free page of the database file (27.11.2026).

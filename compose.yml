@@ -161,7 +161,7 @@ services:
   # service and shows the maintenance page (gate/maintenance.html) while that does not answer. Restart and stop
   # (hubctl) touch only the services behind it. nginx's own user, no rights, read-only, its scratch in memory.
   gate:
-    image: nginx:1.30.9-alpine@sha256:f4d899d80aace5e118306956588eb256be0a1bcac97058d98e4788cd1c9082d5
+    image: nginx:1.30.9-alpine@sha256:f4d899d80aace5e118306956588eb256be0a1bcac97058d98e4788cd1c9082d5   # same as GATE_IMAGE in runner/hubctl.py
     user: "101:101"
     read_only: true
     cap_drop: [ALL]

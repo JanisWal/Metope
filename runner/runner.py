@@ -28,6 +28,7 @@ import subprocess
 import tarfile
 import sys
 import time
+import traceback
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -63,7 +64,8 @@ STOPPED = {"silence": "Ended: the AI wrote nothing for {minutes} minutes.",
                      "administration.",
            "loop": "Ended: the AI made the same step over and over: {what}",
            "progress": "Ended: the AI kept working for {minutes} minutes without a new step or a changed file.",
-           "disk": "Ended: the server's disk is almost full; the run was stopped before the hub could no longer save."}
+           "disk": "Ended: the server's disk is almost full; the run was stopped before the hub could no longer save.",
+           "watch": "Ended: the server could not watch the run any more ({what})."}
 # Why the runner ended a run that went round in circles: the hub lets the user decide at once (agents.py, "stuck").
 STUCK = ("loop", "progress")
 # Containers of jobs; after a restart none of them is ours.
@@ -370,6 +372,8 @@ class Runner:
         self.run_login = self._run_login
         self.device_logins: set[int] = set()
         self.fetch_models = models.fetch
+        self.fetch_own_models = custom.listing
+        self.fetch_directory = models.directory
         self.model_checks: set[tuple[int, str]] = set()
         # The user's files (and for the manager chat the code) as read-only folders of each job (view.py)
         self.views = views or view.Views(self.work.base, os.environ.get("HUB_FILES_SOURCE"))
@@ -558,6 +562,9 @@ class Runner:
                     try:
                         self.keys.save(user_id, provider, api_key)
                         success = True
+                        if provider.startswith("custom-"):   # its list first: the hub picks the model from it
+                            self.do_model_check({"user_id": user_id, "provider": provider,
+                                                 "endpoint": item.get("endpoint"), "lan": item.get("lan")}, api_key)
                     except (OSError, ValueError, RuntimeError) as error:
                         print(f"runner: could not save the {provider} key of user {user_id}: {type(error).__name__}",
                               file=sys.stderr, flush=True)
@@ -668,17 +675,20 @@ class Runner:
         worker.start()
 
     def _guarded(self, target, job: dict) -> None:
-        """A job that breaks off reports a failure instead of waiting for the hub's time limit (15.11.2026 rule)."""
+        """A job that breaks off reports a failure instead of waiting for the hub's time limit (15.11.2026 rule). The
+        report names the kind of error (its type only: a message may hold paths or data), the log has the traceback."""
         try:
             target(job)
         except Exception as error:   # noqa: BLE001 - every job must end with a report
             print(f"runner: {target.__name__} broke off: {type(error).__name__}: {error}", file=sys.stderr, flush=True)
+            traceback.print_exc(file=sys.stderr)
+            kind = type(error).__name__
             try:
                 if "chat_id" in job:
                     self._report(f"/runner/chat/{int(job['chat_id'])}/finish", success="0",
-                                 answer="The server could not run this question.", tokens_in=0, tokens_out=0)
+                                 answer=f"The server could not run this question ({kind}).", tokens_in=0, tokens_out=0)
                 elif "run_id" in job:
-                    self._finish_run(int(job["run_id"]), "failed", "The server could not run this job.")
+                    self._finish_run(int(job["run_id"]), "failed", f"The server could not run this job ({kind}).")
             except Exception as again:   # noqa: BLE001 - the hub's time limit is the last net
                 print(f"runner: could not report it: {type(again).__name__}", file=sys.stderr, flush=True)
 
@@ -782,7 +792,14 @@ class Runner:
         reader.start()
         while proc.poll() is None:
             time.sleep(1)
-            if not watch.tick():
+            try:
+                going = watch.tick()
+            except Exception as error:   # noqa: BLE001 - a run nobody watches is ended, what it did is still reported
+                print(f"runner: watch of {watch.name or 'a job'} broke off: {type(error).__name__}", file=sys.stderr,
+                      flush=True)
+                traceback.print_exc(file=sys.stderr)
+                watch.reason, watch.loop, going = "watch", type(error).__name__, False
+            if not going:
                 if watch.name:
                     self.docker(["rm", "-f", watch.name])
                 proc.kill()
@@ -835,10 +852,23 @@ class Runner:
         if job:
             self._start(self.do_run, job)
 
+    BULKY = ("diff", "tests")   # the long parts of a run's report: left out when the whole one can not be delivered
+
     def _finish_run(self, run_id: int, result: str, report: str, tokens_in=0, tokens_out=0, seconds=0, **extra) -> None:
-        """Report a run. `extra`: diff_stat, diff (what the task changed), tests_exit and tests (the hub's test run)."""
-        self._report(f"/runner/runs/{run_id}/finish", result=result, report=report,
-                     tokens_in=tokens_in, tokens_out=tokens_out, seconds=seconds, **extra)
+        """Report a run. `extra`: diff_stat, diff (what the task changed), tests_exit and tests (the hub's test run).
+        If the hub does not take the whole report, it gets it once more without the long parts, so the result and what
+        the run used are never lost (run report 18.12.2026: long runs ended as "could not run" with nothing counted)."""
+        form = dict(result=result, report=report, tokens_in=tokens_in, tokens_out=tokens_out, seconds=seconds, **extra)
+        try:
+            self._report(f"/runner/runs/{run_id}/finish", **form)
+        except OSError as error:
+            if not any(k in extra for k in self.BULKY):
+                raise
+            print(f"runner: report of run {run_id}: {type(error).__name__}, sent again without diff and tests",
+                  file=sys.stderr, flush=True)
+            short = {k: v for k, v in form.items() if k not in self.BULKY}
+            short["report"] = (report + "\n\n(The change and the test output could not be delivered.)").strip()
+            self._report(f"/runner/runs/{run_id}/finish", **short)
 
     @staticmethod
     def _used(used: dict) -> dict:
@@ -916,15 +946,27 @@ class Runner:
         extra = {}
         if role == "programmer":   # only his work is kept; the runner commits from outside: the run never sees .git
             try:
-                committed = self.work.commit(task_id, job["branch"], f"Task {task_id}: {role} (run {run_id})")
+                big: list[str] = []
+                committed = self.work.commit(task_id, job["branch"], f"Task {task_id}: {role} (run {run_id})", big)
+                if big:
+                    report = (report + f"\n\n(Too big for the project, not saved: {', '.join(big[:5])[:300]}.)").strip()
                 extra["committed"] = "1" if committed else "0"
                 extra["diff_stat"], extra["diff"] = self.work.diff(task_id)
-            except (OSError, subprocess.SubprocessError) as error:
-                print(f"runner: commit of task {task_id} failed: {type(error).__name__}", file=sys.stderr, flush=True)
-                report = (report + "\n\n(The hub could not save the changes.)").strip()
+            except Exception as error:   # noqa: BLE001 - the run's result and usage are reported in any case
+                said = str(getattr(error, "stderr", "") or "").strip()[-300:]   # git's own words, for the log only
+                print(f"runner: commit of task {task_id} failed: {type(error).__name__} {said}", file=sys.stderr, flush=True)
+                traceback.print_exc(file=sys.stderr)
+                report = (report + f"\n\n(The hub could not save the changes: {type(error).__name__}.)").strip()
                 result = "failed"
         if role == "programmer" and result in ("done", "none"):
-            extra["tests_exit"], extra["tests"] = self._tests(run_id, user_id, task_id, folder, job.get("net", "apart"))
+            try:
+                extra["tests_exit"], extra["tests"] = self._tests(run_id, user_id, task_id, folder,
+                                                                  job.get("net", "apart"))
+            except Exception as error:   # noqa: BLE001 - not red: the hub lets the user decide (TESTS_STALLED)
+                print(f"runner: tests of task {task_id}: {type(error).__name__}", file=sys.stderr, flush=True)
+                traceback.print_exc(file=sys.stderr)
+                extra["tests_exit"] = self.TESTS_STALLED
+                extra["tests"] = f"The hub could not run the tests ({type(error).__name__})."
         self._finish_run(run_id, result, report, seconds=int(self.clock() - started), **self._used(used), **extra)
 
     def _brief_run(self, job: dict, adapter, secret: str) -> None:
@@ -1018,15 +1060,20 @@ class Runner:
             key = (int(item["user_id"]), str(item["provider"]))
             if key not in self.model_checks:
                 self.model_checks.add(key)
-                self._start(self.do_model_check, {"user_id": key[0], "provider": key[1]})
+                self._start(self.do_model_check, {**item, "user_id": key[0], "provider": key[1]})
 
-    def do_model_check(self, job: dict) -> None:
+    def do_model_check(self, job: dict, key: str | None = None) -> None:
         user_id, provider = int(job["user_id"]), job["provider"]
         raw = None
         try:
             adapter = adapters.ADAPTERS.get(provider)
             secret = self._secret(adapter, user_id)[0] if adapter else None
-            if secret is not None:
+            if provider.startswith("custom-"):   # a further AI: its own address, its own key, the directory's facts
+                key = key or self.keys.load(user_id, provider)
+                if key is not None:
+                    listed = self.fetch_own_models(key, str(job.get("endpoint") or ""), job.get("lan") is True)
+                    raw = models.enrich(listed, self.fetch_directory())
+            elif secret is not None:
                 raw = (self._chatgpt_models(user_id, adapter, secret) if provider == "chatgpt"
                        else self.fetch_models(provider, secret))
         except (OSError, ValueError, subprocess.SubprocessError) as error:

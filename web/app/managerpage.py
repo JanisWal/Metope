@@ -11,7 +11,7 @@ import time
 
 from urllib.parse import urlsplit
 
-from . import agents, catalog, checks, devicepage, files as filestore, i18n, serversettings, status as statusmod, statusnote, ui, vault
+from . import agents, catalog, checks, devicepage, files as filestore, i18n, serversettings, status as statusmod, statusnote, ui, vault, workflow
 from .icons import icon
 from .layout import esc, fill
 
@@ -37,14 +37,18 @@ MANAGER = """<section class="manager" id="manager-view" data-view-panel="manager
 # edge. Web search and code are always there (no switches); model and effort level (two drop-downs,
 # ui.model_picker) are settings of the manager, so they hold for everything the manager does (manager.js saves them).
 CHAT = """<section class="mtile glass m-chat" id="chat" data-you="%t.chat_you%" data-claude="%t.station_manager%"
-             data-waiting="%WAITING%" data-ai="%AI%" data-failed="%t.chat_failed%" data-memory="%t.chat_memory_saved%"
+             data-waiting="%WAITING%" data-ai="%AI%" data-failed="%t.chat_failed%" data-now="%t.chat_now%" data-ago-min="%t.chat_ago_min%" data-ago-hour="%t.chat_ago_hour%"
+             data-reply-intro="%t.chat_reply_intro%" data-memory="%t.chat_memory_saved%"
              data-thoughts="%t.chat_thoughts%"
              data-fail-auth="%t.chat_fail_auth%" data-fail-timeout="%t.chat_fail_timeout%"
-             data-fail-steps="%t.chat_fail_steps%" data-fail-limit="%t.chat_fail_limit%" data-fail-server="%t.chat_fail_server%" data-fail-plan="%t.chat_fail_plan%" data-fail-other="%t.chat_fail_other%"
+             data-fail-steps="%t.chat_fail_steps%" data-fail-limit="%t.chat_fail_limit%" data-fail-server="%t.chat_fail_server%" data-fail-plan="%t.chat_fail_plan%" data-fail-unavailable="%t.chat_fail_unavailable%" data-fail-unusable="%t.chat_fail_unusable%" data-fail-other="%t.chat_fail_other%"
              data-fallback="%FALLBACK%">
       <header><h2>%t.manager_chat%</h2>%INFO%<span class="m-chat-tools">%NET%%MODEL%</span></header>
       <ol class="chat-log" id="chat-log" aria-live="polite"></ol>
       <p class="error" id="chat-error" role="alert" hidden></p>
+      <div class="chat-quote" id="chat-quote" hidden><strong>%t.chat_reply_to%</strong><span></span>
+        <button class="icon-button card-btn" type="button" aria-label="%t.chat_reply_drop%" data-tip="%t.chat_reply_drop%">%CLOSE%</button></div>
+      <template id="chat-actions-tpl"><button class="icon-button card-btn" type="button" data-reply aria-label="%t.chat_reply%" data-tip="%t.chat_reply%">%REPLY%</button><button class="icon-button card-btn" type="button" data-retry aria-label="%t.chat_retry%" data-tip="%t.chat_retry%">%SEND%</button></template>
       <form class="chat-form" id="chat-form" novalidate data-msg-required="%t.msg_required%" data-msg-email="%t.msg_email%">
         <label><textarea name="prompt" id="chat-input" rows="1" required maxlength="8000" autocomplete="off"
           placeholder="%t.chat_placeholder%" aria-label="%t.chat_placeholder%"></textarea></label>
@@ -531,7 +535,7 @@ MVAULT = """<section class="vault glass m-vault" id="mvault" hidden>
       <ul class="trash-list" id="chat-archive" data-questions="%QUESTIONS%" data-question="%t.chat_archive_one%"
           data-delete="%t.chat_archive_delete%" data-you="%t.chat_you%" data-claude="%t.station_manager%"
           data-failed="%t.chat_failed%" data-fail-auth="%t.chat_fail_auth%" data-fail-timeout="%t.chat_fail_timeout%"
-          data-fail-steps="%t.chat_fail_steps%" data-fail-limit="%t.chat_fail_limit%" data-fail-server="%t.chat_fail_server%" data-fail-plan="%t.chat_fail_plan%" data-fail-other="%t.chat_fail_other%"></ul>
+          data-fail-steps="%t.chat_fail_steps%" data-fail-limit="%t.chat_fail_limit%" data-fail-server="%t.chat_fail_server%" data-fail-plan="%t.chat_fail_plan%" data-fail-unavailable="%t.chat_fail_unavailable%" data-fail-unusable="%t.chat_fail_unusable%" data-fail-other="%t.chat_fail_other%"></ul>
       <h2 class="versions-head">%t.versions_title%%VERSIONS_INFO%</h2>
       <div id="mvault-versions">%VERSIONS%</div>
     </div>
@@ -620,7 +624,8 @@ def _decision_row(lang: str, task, report: str) -> str:
                                  n=task.returns)
     buttons = "".join(
         f'<button class="sq-btn {tone}{" rec" if choice == task.advice_pick else ""}" type="button" '
-        f'data-decide="{choice}">{esc(i18n.t(lang, key))}</button>' for choice, key, tone in DECISIONS)
+        f'data-decide="{choice}">{esc(i18n.t(lang, key))}</button>' for choice, key, tone in DECISIONS
+        if choice != "accept" or workflow.can_accept(task.changed, task.hold_why))
     return (
         f'<li class="w-item w-task" data-task="{task.id}"><div class="w-head"><span class="w-title">{esc(task.title)}</span>'
         f'<span class="r-result stop">{esc(i18n.t(lang, "w_decide"))}</span></div>'
@@ -661,7 +666,9 @@ def render(lang: str, settings: dict, regular_checks: list | None = None, now: i
     chef = settings["roles"]["chef"]
     model = ui.model_picker(lang, "manager", chef["model"], chef.get("effort", ""),
                             label_model="chat_model", label_effort="chat_effort", providers=ais,
-                            allowed=settings.get("models"), names=settings.get("model_names"))
+                            allowed=settings.get("models"), names=settings.get("model_names"),
+                            own_models=settings.get("own_models"), unlisted=settings.get("unlisted"),
+                            full_lists=settings.get("full_lists", False))
     return fill(
         MANAGER,
         lang,
@@ -671,8 +678,8 @@ def render(lang: str, settings: dict, regular_checks: list | None = None, now: i
         FILES=_files_tile(lang, stored_files or [], files_confirm),
         # "Claude answers": the name of the AI in use comes from its provider (catalog.py), never from the code; chat.js
         # puts in the AI of the chosen model (data-ai of the option), so "{name}" stays in the text here
-        CHAT=fill(CHAT, lang, MODEL=model, SEND=icon("arrow_up"),
-                  WAITING=esc(i18n.t(lang, "chat_waiting", name="{name}")), FALLBACK=esc(i18n.t(lang, "chat_fallback", name="{name}", other="{other}")), AI=esc(ui.ai_name(lang, catalog.provider_of(chef["model"]))), NET=_net_switch(lang, settings["roles"]["chef"]["net"]),
+        CHAT=fill(CHAT, lang, MODEL=model, SEND=icon("arrow_up"), REPLY=icon("reply"), CLOSE=icon("cross"),
+                  WAITING=esc(i18n.t(lang, "chat_waiting", name="{name}")), FALLBACK=esc(i18n.t(lang, "chat_fallback", name="{name}", other="{other}")), AI=esc(ui.ai_name(lang, catalog.provider_of(chef["model"]), settings.get("model_names"), chef["model"])), NET=_net_switch(lang, settings["roles"]["chef"]["net"]),
                   INFO=ui.info_dot(i18n.t(lang, "manager_chat"), i18n.t(lang, "manager_chat_hint"))),
         MVAULT=fill(MVAULT, lang, TRASH_LIST=_trash_list(lang, trashed_files or []),
                     TRASH_INFO=ui.info_dot(i18n.t(lang, "trash"), i18n.t(lang, "files_trash_hint", n=filestore.TRASH_DAYS)),
