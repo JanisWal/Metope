@@ -6,7 +6,7 @@ Die Abschnitte heißen **Neu**, **Geändert**, **Behoben** und **Sicherheit**. H
 
 ## [Unveröffentlicht]
 
-## [0.2.0] - 2026-12-19
+## [0.1.1002] - 2026-12-19
 
 Größere Runde an Verbesserungen: Weitere KIs laufen deutlich zuverlässiger, der Chat zeigt Markdown, und die Arbeitsumgebung der KIs bringt viel mehr Werkzeuge mit.
 
@@ -71,7 +71,7 @@ Erste Beta. Alles ist neu.
 - Updates installiert Metope nur aus Versionen, die mit dem Schlüssel des Projekts signiert sind.
 - Zugangsdaten und Schlüssel der KIs liegen verschlüsselt, Läufe bekommen nie ein Token, nur ein Ticket.
 
-[Unveröffentlicht]: https://github.com/JanisWal/Metope/compare/v0.2.0...HEAD
-[0.2.0]: https://github.com/JanisWal/Metope/compare/v0.1.1001...v0.2.0
+[Unveröffentlicht]: https://github.com/JanisWal/Metope/compare/v0.1.1002...HEAD
+[0.1.1002]: https://github.com/JanisWal/Metope/compare/v0.1.1001...v0.1.1002
 [0.1.1001]: https://github.com/JanisWal/Metope/compare/v0.1.1000...v0.1.1001
 [0.1.1000]: https://github.com/JanisWal/Metope/releases/tag/v0.1.1000
