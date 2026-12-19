@@ -28,7 +28,10 @@ def view(lang: str, force: bool = False) -> dict:
     job = hostjobs.state(action="update")
     running = job["state"] in ("waiting", "running")
     available = updates.available(newest, current) and not running
-    if running:
+    waiting = hostjobs.blocking() if job["state"] == "waiting" else 0
+    if waiting:
+        text = t("upd_waiting", n=waiting)
+    elif running:
         text = t("upd_running")
     elif newest is not None and newest.get("failed") == "none" and not newest.get("version"):
         text = t("upd_current", version=_version(lang, current))   # the source has no release yet

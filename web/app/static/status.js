@@ -8,7 +8,7 @@
   var tile = document.getElementById("status");
   var project = document.querySelector(".project");
   if (!tile || !project) return;
-  var REFRESH = 20000, QUICK = 4000;
+  var REFRESH = 5000, QUICK = 2000;   // the counts are cheap database queries (status/tile)
 
   function writing() {
     var button = document.getElementById("status-again");

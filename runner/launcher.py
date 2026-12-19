@@ -243,6 +243,8 @@ def sandbox(*, name: str, user_id: int, image: str, program: list[str], proxy: s
     command += _read_only(files_dir, code_dir)
     if workdir is not None:
         command += ["--workdir", workdir]
+    if writable is not None and writable[1] == "/work":   # HOME is small and in memory: downloads go to the task's folder
+        env = {**_WORK_CACHES, **_java(proxy), **(env or {})}
     values = {**(env or {}), "HTTPS_PROXY": proxy, "https_proxy": proxy}
     return command + [part for key, value in values.items() for part in ("-e", f"{key}={value}")] + [image, *program]
 
@@ -262,6 +264,21 @@ def _claude_env(ticket: str, api: bool = False) -> dict:
 
 
 _CLAUDE_HOME = ("/home/claude", "32m")
+# Never committed (workspace.NEVER_COMMIT). Two compilers at once at most: a job's memory is small.
+_CACHE = "/work/.hub-cache"
+_WORK_CACHES = {"npm_config_cache": "/work/.npm", "CARGO_HOME": "/work/.cargo-home", "PIP_CACHE_DIR": "/work/.pip-cache",
+                "CARGO_BUILD_JOBS": "2", "TMPDIR": f"{_CACHE}/tmp",   # made in the container (entry.sh)
+                "GOPATH": f"{_CACHE}/go", "GOCACHE": f"{_CACHE}/go-build", "GOFLAGS": "-p=2", "GOTOOLCHAIN": "local",
+                "NUGET_PACKAGES": f"{_CACHE}/nuget", "DOTNET_CLI_HOME": f"{_CACHE}/dotnet",
+                "DOTNET_CLI_TELEMETRY_OPTOUT": "1", "DOTNET_NOLOGO": "1",
+                "GRADLE_USER_HOME": f"{_CACHE}/gradle", "MAVEN_ARGS": f"-Dmaven.repo.local={_CACHE}/m2",
+                "COMPOSER_HOME": f"{_CACHE}/composer", "GEM_HOME": f"{_CACHE}/gems", "BUNDLE_PATH": f"{_CACHE}/bundle"}
+
+
+def _java(proxy: str) -> dict:
+    """Java does not read HTTPS_PROXY: the same way out, said its way; and half of the job's memory at most."""
+    host, port = proxy.removeprefix("http://").split(":")
+    return {"JAVA_TOOL_OPTIONS": f"-Dhttps.proxyHost={host} -Dhttps.proxyPort={port} -XX:MaxRAMPercentage=50"}
 RUN_PROXY = {"together": WEB_PROXY, "apart": API_PROXY}   # the role's switch "web + code together"
 
 
@@ -555,8 +572,9 @@ def claude_tools(line: str) -> list[str] | None:
 
 def tool_calls(line: str) -> list[tuple[str, str]]:
     """The tool calls in one line of a job's stream, as (call id, what was called with which arguments): Claude Code's
-    tool_use blocks and Codex's commands. Other programs print no calls (their loops count steps instead)."""
-    if '"tool_use"' not in line and '"command_execution"' not in line:
+    tool_use blocks, Codex's commands and the hub's own loop (hubloop.Calls). Other programs print no calls (their loops
+    count steps instead)."""
+    if '"tool_use"' not in line and '"command_execution"' not in line and '"call"' not in line:
         return []
     try:
         data = json.loads(line)
@@ -564,6 +582,8 @@ def tool_calls(line: str) -> list[tuple[str, str]]:
         return []
     if not isinstance(data, dict):
         return []
+    if isinstance(data.get("call"), str):
+        return [(str(data.get("id") or ""), data["call"])]
     message = data.get("message") if data.get("type") == "assistant" else None
     if isinstance(message, dict) and isinstance(message.get("content"), list):
         return [(str(b.get("id") or ""), f'{b.get("name")}:{json.dumps(b.get("input"), sort_keys=True)}')
@@ -610,9 +630,9 @@ def parse_chat_output(stdout: str) -> tuple[bool, str, int, int, bool]:
         return False, "No readable answer from Claude Code.", 0, 0, bool(_AUTH_PROBLEM.search(stdout or ""))
     if subtype == "error_max_turns" and not text:
         return False, "Too many steps: the search limit was reached.", tokens_in, tokens_out, False
-    if failed or not text:
+    if failed or (subtype.startswith("error") and not text):
         return False, text or "Claude Code reported an error.", tokens_in, tokens_out, bool(_AUTH_PROBLEM.search(text))
-    return True, text[:MAX_REPORT], tokens_in, tokens_out, False
+    return True, text[:MAX_REPORT], tokens_in, tokens_out, False   # an empty answer, too: the hub judges it (reply.unusable)
 
 
 def build_login_command(*, user_id: int, image: str = IMAGE, network: str = NETWORK,
@@ -684,11 +704,13 @@ def build_vibe_command(*, name: str, user_id: int, model: str, ticket: str, job:
 
 def build_hubloop_command(*, name: str, user_id: int, model: str, ticket: str, job: str, net: str = "together",
                           work_dir: str | None = None, image: str = IMAGE, network: str = NETWORK, memory: str = "480m",
-                          files_dir: str | None = None, code_dir: str | None = None) -> list[str]:
+                          files_dir: str | None = None, code_dir: str | None = None, context: int = 0,
+                          tools: bool | None = None) -> list[str]:
     """The `docker run` command of the user's own AI (runner/hubloop.py: the hub's tool loop for an AI that has only an
     API). Like the other runs: run user, read-only, a home in memory, the ticket instead of the key, every request to
     the gateway, the web only through the proxy of the job. `model` is the model name at the user's API (checked
-    pattern); `job` as for Vibe (VIBE_JOBS)."""
+    pattern); `job` as for Vibe (VIBE_JOBS). `context` (tokens, 0: unknown) and `tools` (None: unknown) are what the
+    hub knows of the model: HUB_CONTEXT and HUB_NATIVE for the loop."""
     if job not in VIBE_JOBS or (job == "run") != (work_dir is not None):
         raise ValueError("unknown job")
     if not _NAME.fullmatch(name):
@@ -703,7 +725,9 @@ def build_hubloop_command(*, name: str, user_id: int, model: str, ticket: str, j
         writable=(work_dir, "/work") if work_dir else None, workdir="/work" if work_dir else None,
         files_dir=files_dir, code_dir=code_dir, tmp="128m", home=("/home/run", "64m"),
         env={"HOME": "/home/run", "HUB_KEY": ticket, "HUB_GATEWAY": CUSTOM_GATEWAY, "HUB_MODEL": model,
-             "HUB_JOB": job, "HUB_TURNS": turns, "HUB_SECONDS": seconds, "PYTHONDONTWRITEBYTECODE": "1", **_NO_PROXY},
+             "HUB_JOB": job, "HUB_TURNS": turns, "HUB_SECONDS": seconds, "PYTHONDONTWRITEBYTECODE": "1",
+             "HUB_CONTEXT": max(0, int(context)) if isinstance(context, int) else 0,
+             "HUB_NATIVE": {True: "yes", False: "no"}.get(tools, ""), **_NO_PROXY},
         program=["python3", "/opt/hub/hubloop.py"])
 
 
@@ -783,7 +807,9 @@ def parse_vibe(stdout: str) -> tuple[bool, str, int, int, bool]:
     except (ValueError, IndexError, AttributeError, TypeError):
         return False, "No readable answer from the AI's program.", 0, 0, False
     login = bool(re.search(_CODEX_LOGIN, error, re.I))
-    if ok:
+    # A program that finished without an error but said nothing: an answer all the same, the hub judges it the same for
+    # every AI (reply.unusable) instead of a failure with each program's own wording.
+    if ok or (data.get("outcome") == "finished" and error in ("", "empty answer") and not text.strip()):
         return True, text.strip()[:MAX_REPORT], tokens_in, tokens_out, False
     reason = ("Not logged in: the AI refused the key (401)" if login
               else ("Too many steps: the step limit was reached." if data.get("outcome") == "steps"

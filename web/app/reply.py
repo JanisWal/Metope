@@ -188,6 +188,62 @@ def parse(answer: str) -> Signals:
     return Signals(text, asks, tasks, status, edits, envs, decided, stuck)
 
 
+# What may stay in an answer once the hub took out everything it reads (its own tags: parse, memory.parse_answer,
+# device_asks): Markdown and the HTML that Markdown and code talk use. Anything else that looks like machine text is
+# something the hub did not understand, whatever form a model invents (run report 18.12.2026: answers of only
+# "<tool_call>"): a lower-case tag, a special token, a [CONTROL] word, a JSON tool call. Code in backticks is shown text.
+_CODE = re.compile(r"```.*?(?:```|\Z)|`[^`\n]*`", re.S)
+_TAG = re.compile(r"</?([a-z][\w:.-]*)(?=[\s=/>])[^<>]{0,300}>")
+_SPECIAL = re.compile(r"<\|[^<>\n]{1,40}\|>|<｜[^<>\n]{1,40}｜>|\[/?[A-Z][A-Z_]{2,30}\]")
+_CALL_JSON = re.compile(r'\{\s*"(?:name|function|tool|tool_name)"\s*:\s*"[^"\n]{1,80}"\s*,\s*"(?:arguments|parameters|input|args)"\s*:')
+_SHOWN_TAGS = frozenset(
+    "a abbr b blockquote body br button caption code col dd del details dfn div dl dt em fieldset figure footer form h1 "
+    "h2 h3 h4 h5 h6 head header hr html i iframe img input ins kbd label legend li link main mark meta nav ol option p "
+    "picture pre q s samp script section select small source span strong style sub summary sup svg table tbody td "
+    "template textarea tfoot th thead title tr u ul var video".split())
+# A chat answer that says it puts something on the board now, while the hub read no item from it (German, English).
+_ACTING = re.compile(r"\b(?:lege|setze|trage)\b[^.\n:]{0,60}?(?:\b(?:punkte?|tasks?|aufgaben?|einträge?)\b[^.\n:]{0,40}?"
+                     r"\b(?:an|ein)\b|\b(?:aufs|auf\s+das|ans|ins)\s+board\b)|\bI(?:'ll| will| am)?\s+(?:now\s+)?"
+                     r"(?:add|put|create)(?:ing)?\b[^.\n]{0,60}?\b(?:board|tasks?|items?)\b", re.I)
+_LETTER = re.compile(r"\w")
+
+
+def foreign(text: str) -> bool:
+    """Is there machine text in `text` that the hub does not read (_SHOWN_TAGS, _SPECIAL, _CALL_JSON), outside code?"""
+    shown = _CODE.sub("", text or "")
+    return (any(name.lower() not in _SHOWN_TAGS for name in _TAG.findall(shown))
+            or bool(_SPECIAL.search(shown) or _CALL_JSON.search(shown)))
+
+
+def _readable(text: str) -> bool:
+    """Is there text for a person in it once the machine text the hub does not read is taken out?"""
+    shown = _SPECIAL.sub("", _CALL_JSON.sub("", _CODE.sub("", text)))
+    shown = _TAG.sub(lambda m: m.group(0) if m.group(1).lower() in _SHOWN_TAGS else "", shown)
+    return bool(_LETTER.search(shown))
+
+
+def unusable(answer: str, chat: bool = False, understood: str | None = None, strict: bool = True) -> str:
+    """Why an answer that came back fine can not be used, the same for every AI: "empty" (nothing to read), "markup"
+    (machine text left that the hub does not read, `foreign`: what the model meant to do did not happen) or, for a
+    `chat` answer without any board item, edit or question, "announced" (it ends on a colon) or "acting" (it says it
+    puts something on the board now). `understood`: the answer without everything the hub reads, if the caller took
+    out more than parse() does (the memory tags). Not `strict` (a chat answer that was already asked again): machine
+    text next to real text for a person is shown rather than lost (an XML example without backticks); it still counts
+    if nothing else is left or the text only announces what the machine text was meant to do. "" if it can be used."""
+    text = visible(answer or "")
+    if not _LETTER.search(text):
+        return "empty"
+    got = parse(text)
+    if len(_OPENED.findall(text)) > len(got.tasks) + len(got.edits):
+        return ""   # board items it wrote unreadably: asked for in their own words (broken_tasks, TASK_FORMAT_NOTE)
+    rest = got.text if understood is None else visible(understood)
+    plain = not (got.tasks or got.edits or got.asks)
+    talk = ("announced" if rest.rstrip().endswith(":") else "acting" if _ACTING.search(_CODE.sub("", rest)) else "")
+    if foreign(rest) and (strict or not chat or not _readable(rest) or plain and talk):
+        return "markup"
+    return talk if chat and plain else ""
+
+
 def broken_tasks(answer: str) -> int:
     """How many <task …> or <task-edit …> openings parse() could not read (no closing tag, no known kind, no title,
     no item number). Small models write the opening in backticks and never close it (Mistral, 27.11.2026), or only

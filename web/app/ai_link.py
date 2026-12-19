@@ -22,7 +22,7 @@ import re
 import sqlite3
 import time
 
-from . import db, netaddresses
+from . import catalog, db, netaddresses
 
 PROVIDERS = ("mistral", "chatgpt")   # AIs whose connection the runner keeps (Claude has claude_link.py)
 # More AIs in the OpenAI format (catalog provider "custom", 21.11.2026): as many as SLOTS per user, each its own
@@ -179,7 +179,7 @@ def submit_key(user_id: int, provider: str, key: str, now: int | None = None, en
     label = " ".join(label.split())[:40]
     if is_custom(provider):
         key = key or NO_KEY
-        if not REMOTE_MODEL.fullmatch(model):
+        if model and not REMOTE_MODEL.fullmatch(model):   # empty: the hub picks one from the API's list
             raise ValueError("model")
         if not ENDPOINT.fullmatch(endpoint):
             raise ValueError("endpoint")
@@ -193,6 +193,9 @@ def submit_key(user_id: int, provider: str, key: str, now: int | None = None, en
         if before == "connecting":
             return False
         _save(conn, user_id, provider, "connecting", now, before if before in ("connected", "expired") else "")
+        if is_custom(provider):
+            label = label or _host_name(endpoint)
+            conn.execute("DELETE FROM ai_models WHERE user_id = ? AND provider = ?", (user_id, provider))   # new address
     _keys[(user_id, provider)] = (key, now + KEY_SECONDS, endpoint, model, label)
     return True
 
@@ -275,17 +278,34 @@ def complete(user_id: int, provider: str, ok: bool, now: int | None = None) -> b
             return False
         conn.execute("UPDATE ai_connections SET login_url = '', login_code = '' WHERE user_id = ? AND provider = ?",
                      (user_id, provider))
+        pending = _keys.get((user_id, provider))
+        model = ""
+        if ok and is_custom(provider) and pending:
+            from . import models   # imports this module
+            model = pending[3] or models.standard_of(models.listed(conn, user_id, int(provider.split("-")[1])))
+            if not model:   # no model typed and no list to pick from: nothing to connect, the saved key goes again
+                _keys.pop((user_id, provider), None)
+                _save(conn, user_id, provider, row["previous"] or "wipe", now)
+                return True
         if ok:
             _save(conn, user_id, provider, "connected", now)
-            pending = _keys.pop((user_id, provider), None)
+            _keys.pop((user_id, provider), None)
             if is_custom(provider) and pending:   # the checked address, model and name become the connection's
                 conn.execute("UPDATE ai_connections SET endpoint = ?, remote_model = ?, label = ? WHERE user_id = ?"
-                             " AND provider = ?", (pending[2], pending[3], pending[4], user_id, provider))
+                             " AND provider = ?", (pending[2], model, pending[4], user_id, provider))
         elif row["previous"]:
             _save(conn, user_id, provider, row["previous"], now)   # the runner kept the old key file
         else:
             conn.execute("DELETE FROM ai_connections WHERE user_id = ? AND provider = ?", (user_id, provider))
     return True
+
+
+def _host_name(endpoint: str) -> str:
+    """A name for a further AI the user did not name: the main part of its host ("integrate.api.nvidia.com" ->
+    "Nvidia"); "" for an address or a single word."""
+    host = (netaddresses.host_port(endpoint) or ("",))[0]
+    parts = host.split(".")
+    return parts[-2].capitalize()[:40] if len(parts) > 1 and not parts[-1].isdigit() else ""
 
 
 def _needs_listing(endpoint: str) -> bool:
@@ -294,19 +314,30 @@ def _needs_listing(endpoint: str) -> bool:
     return endpoint.startswith("http://") or (found is not None and netaddresses.local(found[0]))
 
 def route_in(conn: sqlite3.Connection, user_id: int, provider: str, model: str = "") -> dict:
-    """What a job of a further AI needs besides the ticket: {slot, endpoint, remote_model, lan}; {} for other AIs.
-    The slot comes from the model ("own-3"); one that is not connected (a stand-in of the cheapest model) takes the
-    user's first connected one."""
+    """What a job of a further AI needs besides the ticket: {slot, endpoint, remote_model, lan, context, tools}; {} for
+    other AIs. `context` (tokens, 0: unknown) and `tools` (True, False, None: unknown) come from its model list
+    (models.py, the public directory), so the hub's loop fits the model instead of guessing.
+    The slot comes from the model ("own-3", "own-3.1a2b3c4d": one of its list); one that is not connected (a stand-in of
+    the cheapest model) takes the user's first connected one. A listed model that is gone takes the standard one."""
     if provider != "custom":
         return {}
     connected = custom_connected(conn, user_id)
-    wanted = int(model.split("-")[1]) if model.startswith("own-") and model.split("-")[1].isdigit() else 0
+    match = catalog.OWN_MODEL.fullmatch(model or "")
+    wanted = int(match.group(1)[4:]) if match else 0
     slot = wanted if wanted in connected else (connected[0] if connected else 0)
     row = _row(conn, user_id, f"custom-{slot}") if slot else None
     if row is None:
         return {}
-    return {"slot": slot, "endpoint": row["endpoint"], "remote_model": row["remote_model"],
-            "lan": netaddresses.allows(conn, user_id, row["endpoint"])}
+    from . import models   # imports this module
+    entries = models.listed(conn, user_id, slot)
+    remote = row["remote_model"]
+    if match and match.group(2) and slot == wanted:
+        remote = next((e["id"] for e in entries if models.own_id(slot, e["id"]) == model), remote)
+    known = next((e for e in entries if e.get("id") == remote), {})
+    return {"slot": slot, "endpoint": row["endpoint"], "remote_model": remote,
+            "lan": netaddresses.allows(conn, user_id, row["endpoint"]),
+            "context": known.get("context") if isinstance(known.get("context"), int) else 0,
+            "tools": known.get("tools") if isinstance(known.get("tools"), bool) else None}
 
 
 def mark_noplan(user_id: int, provider: str) -> bool:
@@ -343,6 +374,8 @@ def disconnect(user_id: int, provider: str, now: int | None = None) -> bool:
         if _row(conn, user_id, provider) is None:
             return False
         _save(conn, user_id, provider, "wipe", now)
+        if is_custom(provider):
+            conn.execute("DELETE FROM ai_models WHERE user_id = ? AND provider = ?", (user_id, provider))
     return True
 
 

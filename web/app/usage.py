@@ -74,7 +74,7 @@ def by_ai(user_id: int, now: int | None = None, project_id: int | None = None, e
     out: dict[str, dict] = {}
     with db.connect() as conn:
         rows = conn.execute(
-            "SELECT CASE WHEN provider = 'custom' AND model LIKE 'own-%' THEN 'custom-' || substr(model, 5) ELSE provider"
+            "SELECT CASE WHEN provider = 'custom' AND model LIKE 'own-%' THEN 'custom-' || substr(model, 5, 1) ELSE provider"
             f" END AS ai, SUM(CASE WHEN created_at >= ? THEN {expr} ELSE 0 END) AS today,"
             f" SUM(CASE WHEN created_at >= ? THEN {expr} ELSE 0 END) AS week,"
             f" SUM({expr}) AS total,"
@@ -91,7 +91,7 @@ def by_ai(user_id: int, now: int | None = None, project_id: int | None = None, e
     return out
 
 
-AI_SQL = ("CASE WHEN provider = 'custom' AND model LIKE 'own-%' THEN 'custom-' || substr(model, 5) ELSE provider END")
+AI_SQL = ("CASE WHEN provider = 'custom' AND model LIKE 'own-%' THEN 'custom-' || substr(model, 5, 1) ELSE provider END")
 
 
 def _detail(user_id: int, now: int, project_id: int | None, expr: str) -> dict[str, dict]:

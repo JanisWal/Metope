@@ -2,7 +2,7 @@
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 
-from .. import accountpage, i18n, totp, ui, users
+from .. import accountpage, i18n, models, totp, ui, users
 from ..deps import COOKIE_NAME, api_user, error, fail, ok, page_user, reauth
 
 router = APIRouter()
@@ -22,6 +22,15 @@ def chat_start(value: str = Form(""), user: users.User = Depends(api_user)):
     if value not in ("0", "1"):
         return fail(400)
     users.set_chat_autostart(user.id, value == "1")
+    return ok()
+
+
+@router.post("/account/model-lists")
+def model_lists(value: str = Form(""), user: users.User = Depends(api_user)):
+    """Whether the model lists are shortened ("1") or show every model under its whole name ("0")."""
+    if value not in ("0", "1"):
+        return fail(400)
+    models.set_lists(user.id, value == "0")
     return ok()
 
 

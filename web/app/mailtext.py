@@ -35,7 +35,7 @@ from .users import User
 
 KINDS = ("reset", "invite", "test")   # test: the set-up checks that mail goes out (27.11.2026)
 
-# The base, written inline. Values from DESIGN.md, except the button (rule 4).
+# The base, written inline. Values from the catalogue (part 3), except the button (rule 4).
 LIGHT = {
     "page": "#EFDCC6", "card": "#F7E6D3", "line": "#E2C7A8", "text": "#3A2A20", "muted": "#6F5848",
     "accent": "#B05530", "on_accent": "#FFF6EE",

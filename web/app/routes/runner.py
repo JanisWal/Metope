@@ -294,7 +294,7 @@ def model_checks():
 @router.post("/models/{user_id}/{provider}")
 def model_list(user_id: int, provider: str, models_json: str = Form("", alias="models")):
     """The list the user's AI offered (raw, as the AI gave it); empty or broken = it could not be asked."""
-    if provider not in models.FETCHABLE:
+    if provider not in models.FETCHABLE and provider not in ai_link.SLOTS:
         return fail(404)
     try:
         raw = json.loads(models_json) if models_json else None

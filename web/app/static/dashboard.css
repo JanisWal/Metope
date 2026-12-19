@@ -33,7 +33,7 @@
 .tile[data-id]::after, .tile.plus::after { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; }
 .tile[data-id]:hover::after, .tile.plus:hover::after { inset: -5px; pointer-events: auto; } /* translate is separate from the transform the springs write */
 
-/* A project tile (07.12.2026, DESIGN.md): the name large on top, a button that glows (name, description, delete);
+/* A project tile (07.12.2026, catalogue part 3): the name large on top, a button that glows (name, description, delete);
    below it one or two short sentences with the lamp, quiet at the foot how much is open and when something happened,
    "For you" in the corner only when it is the user's turn. The rest of the tile is one link into the project. */
 .tile[data-id] { display: flex; flex-direction: column; align-items: flex-start; gap: calc(var(--space) * 2); }
@@ -47,8 +47,7 @@
 }
 .tile-name:hover, .tile-name:focus-visible {
   color: var(--accent); transform: none; outline: none;
-  background: var(--glass-lit), color-mix(in srgb, var(--accent) 12%, transparent);
-  box-shadow: var(--depth), var(--glow), 0 0 0 var(--bw) color-mix(in srgb, var(--accent) 35%, transparent);
+  background: transparent; box-shadow: none;
   text-shadow: 0 0 calc(var(--space) * 2) color-mix(in srgb, var(--accent) 55%, transparent);
 }
 .tile-name:active { transform: scale(0.98); }

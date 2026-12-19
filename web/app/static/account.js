@@ -11,34 +11,36 @@
     if (Metope.validate(profile)) profile.submit();
   });
 
-  // Requests from the chat: start at once or confirm first. Saved with the choice; if that fails, the switch goes back.
-  var chat = root.querySelector(".acc-chat");
-  var box = chat.querySelector(".seg");
-  var tabs = Array.prototype.slice.call(box.querySelectorAll("[role=tab]"));
-  var chatError = chat.querySelector(".error");
-  function chosen() { return tabs.filter(function (t) { return t.getAttribute("aria-selected") === "true"; })[0]; }
-  var slider = Segment.attach(box, {
-    thumb: box.querySelector(".seg-thumb"), items: function () { return tabs; }, current: chosen,
-    pick: function (tab) { choose(tab); }
+  // Settings with two choices (requests from the chat, the AI lists): saved with the choice; if that fails, the switch
+  // goes back.
+  Array.prototype.forEach.call(root.querySelectorAll(".acc-chat, .acc-lists"), function (row) {
+    var box = row.querySelector(".seg");
+    var tabs = Array.prototype.slice.call(box.querySelectorAll("[role=tab]"));
+    var error = row.querySelector(".error");
+    function chosen() { return tabs.filter(function (t) { return t.getAttribute("aria-selected") === "true"; })[0]; }
+    var slider = Segment.attach(box, {
+      thumb: box.querySelector(".seg-thumb"), items: function () { return tabs; }, current: chosen,
+      pick: function (tab) { choose(tab); }
+    });
+    function select(tab) {
+      tabs.forEach(function (t) { t.setAttribute("aria-selected", t === tab ? "true" : "false"); });
+      slider.place();
+    }
+    function choose(tab) {
+      var before = chosen();
+      if (tab === before) return;
+      select(tab);
+      error.hidden = true;
+      var data = new FormData();
+      data.append("value", tab.dataset.value);
+      Metope.ask(row.dataset.url, data)
+        .then(function (response) { if (!response.ok) throw new Error(); })
+        .catch(function () { select(before); error.hidden = false; });
+    }
+    tabs.forEach(function (tab) { tab.addEventListener("click", function () { choose(tab); }); });
+    slider.place(true);
+    window.addEventListener("resize", function () { slider.place(true); });
   });
-  function select(tab) {
-    tabs.forEach(function (t) { t.setAttribute("aria-selected", t === tab ? "true" : "false"); });
-    slider.place();
-  }
-  function choose(tab) {
-    var before = chosen();
-    if (tab === before) return;
-    select(tab);
-    chatError.hidden = true;
-    var data = new FormData();
-    data.append("value", tab.dataset.value);
-    Metope.ask(chat.dataset.url, data)
-      .then(function (response) { if (!response.ok) throw new Error(); })
-      .catch(function () { select(before); chatError.hidden = false; });
-  }
-  tabs.forEach(function (tab) { tab.addEventListener("click", function () { choose(tab); }); });
-  slider.place(true);
-  window.addEventListener("resize", function () { slider.place(true); });
 
   // The second factor (totp.py): one dialog, one step at a time. Switching on fetches a new key first, then takes the
   // first code of the app with the own password and shows the recovery codes once; switching off takes the password.

@@ -1,4 +1,4 @@
-/* Metope: base styles for every page (tokens, glass, forms, buttons, dialogs, settings drawer, carried items). Values come from DESIGN.md; change them there first. */
+/* Metope: base styles for every page (tokens, glass, forms, buttons, dialogs, settings drawer, carried items). Values come from the catalogue (part 3); change them there first. */
 
 :root {
   color-scheme: light;
@@ -123,9 +123,9 @@
     --text: #efe4db;
     --muted: #a89a90;
     --accent: #f59a6b;
-  --accent-hi: #f8a87d;
-  --accent-lo: #e8845a;
-  --on-accent: #2a170c;
+    --accent-hi: #f8a87d;
+    --accent-lo: #e8845a;
+    --on-accent: #2a170c;
     --error: #e36f5c;
     --danger: #e36f5c;
     --on-danger: #2a0e07;
@@ -143,13 +143,13 @@
     --orb-c: #f08a5a;
     --orb-opacity: 0.15;
     --orb-c-opacity: 0.12;
+    --bg2: #1f1d1f;
+    --shine: #ffd0b0;
+    --deep: #f59a6b;
+    --track: rgba(0, 0, 0, 0.45);
+    --ctrl: rgba(70, 63, 66, 0.42);
+    --raise: linear-gradient(160deg, color-mix(in srgb, var(--shine) 18%, transparent), transparent 55%), var(--ctrl);   /* dark: controls are thinner glass with more sheen */
   }
-  --bg2: #1f1d1f;
-  --shine: #ffd0b0;
-  --deep: #f59a6b;
-  --track: rgba(0, 0, 0, 0.45);
-  --ctrl: rgba(70, 63, 66, 0.42);
-  --raise: linear-gradient(160deg, color-mix(in srgb, var(--shine) 18%, transparent), transparent 55%), var(--ctrl);   /* dark: controls are thinner glass with more sheen */
 }
 
 * { box-sizing: border-box; }
@@ -159,7 +159,7 @@
 html { scrollbar-gutter: stable; }
 /* Only what is meant to scroll scrolls: the page does not bounce, nothing moves behind a window, and a list at its
    end does not pull the page along (every rule with overflow auto or scroll keeps it, tests/test_skin.py). */
-html { overscroll-behavior: none; }
+html { overscroll-behavior: none; overflow-x: hidden; }   /* the page never scrolls sideways (a side wheel would move it); rows made for it keep their own scroll */
 html:has(dialog:modal) { overflow: hidden; }
 dialog:modal { overscroll-behavior: contain; }
 body {
@@ -1024,6 +1024,9 @@ main { overflow: clip; } /* shadows may reach to the window edge, but their empt
   background: radial-gradient(circle at 35% 28%, color-mix(in srgb, var(--shine) 75%, transparent), transparent 58%), var(--lamp);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--lamp) 16%, transparent), inset 0 -2px 3px color-mix(in srgb, var(--shade) 28%, transparent); }
 .m-lamp:is(.lamp-green, .lamp-rest, .lamp-yellow, .lamp-red) { box-shadow: 0 0 0 3px color-mix(in srgb, var(--lamp) 20%, transparent), 0 0 12px 2px color-mix(in srgb, var(--lamp) 75%, transparent), inset 0 -2px 3px color-mix(in srgb, var(--shade) 28%, transparent); }
+@keyframes lamp-pulse { 50% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--lamp) 10%, transparent), 0 0 5px 0 color-mix(in srgb, var(--lamp) 45%, transparent), inset 0 -2px 3px color-mix(in srgb, var(--shade) 28%, transparent); } }
+.m-lamp:is(.lamp-green, .lamp-rest, .lamp-yellow, .lamp-red) { animation: lamp-pulse 2.4s ease-in-out infinite; }   /* a lit lamp breathes */
+@media (prefers-reduced-motion: reduce) { .m-lamp { animation: none !important; } }
 .m-lamp.lamp-green { --lamp: var(--go); opacity: 1; }
 .m-lamp.lamp-rest { --lamp: var(--rest); opacity: 1; }
 .m-lamp.lamp-yellow { --lamp: var(--warn); opacity: 1; }

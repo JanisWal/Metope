@@ -29,7 +29,7 @@ provider already has), so a saved choice ("model.chef" = "mistral-small-2603") t
 import json
 import re
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from . import db
 
@@ -40,6 +40,8 @@ TOOLS = ("read", "write", "shell", "search", "fetch", "look")   # look = see ima
 SOURCES = ("own", "hub", "none")
 MAX_MODELS = 24             # models.py fills the lists from the AIs themselves (21.11.2026)
 MAX_EFFORTS = 8
+# A further AI's models: "own-3" is the place's standard model, "own-3.1a2b3c4d" one of its list (models.own_id)
+OWN_MODEL = re.compile(r"(own-[1-8])(\.[0-9a-f]{8})?")
 _ID = re.compile(r"[a-z][a-z0-9.-]{0,47}")     # never starts with "-": it goes to a command line as one argument
 _EFFORT = re.compile(r"[a-z]{1,12}")
 _NAME = re.compile(r"[\w .+-]{1,40}")
@@ -129,7 +131,11 @@ class Provider:
     roles: tuple[tuple[str, str, str], ...] = ()   # (role, model, effort): what a role starts with (none: default)
 
     def model(self, model_id: str | None) -> Model | None:
-        return next((m for m in self.models if m.id == model_id), None)
+        found = next((m for m in self.models if m.id == model_id), None)
+        if found is None and self.id == "custom" and (own := OWN_MODEL.fullmatch(model_id or "")) and own.group(2):
+            place = self.model(own.group(1))   # one of a further AI's listed models: the properties of its place
+            return None if place is None else replace(place, id=model_id)
+        return found
 
 
 def parse(provider_id: str, data: dict) -> Provider:

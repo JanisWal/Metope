@@ -25,7 +25,7 @@ from dataclasses import dataclass, field
 
 from . import (ai_link, aichoice, board, catalog, credentials, db, devgate, devices, failures, files, memory, models, prompts,
                questions, reply, serversettings, todos, toolcheck, workflow)
-from . import budget, events
+from . import budget, events, hostjobs
 from . import usage as ledger   # the module; usage() below is this module's view for the roles' tabs
 
 # Models and effort levels come from catalog.py, kept per role AND per AI ("model.<role>.<provider>"),
@@ -71,6 +71,7 @@ class Task:
     created_at: int
     finished_at: int | None
     held_since: int | None = None
+    changed: bool = False           # the task has work against main (its diff): "accept as it is" can take it
 
 
 @dataclass
@@ -121,7 +122,8 @@ class Job:
 def _task(row: sqlite3.Row) -> Task:
     return Task(row["id"], row["project_id"], row["item_id"], row["title"], row["kind"], row["stage"],
                 row["hold"], row["hold_why"], row["advice"], row["advice_pick"], row["returns"],
-                bool(row["manual_check"]), row["hint"], row["created_at"], row["finished_at"], row["held_since"])
+                bool(row["manual_check"]), row["hint"], row["created_at"], row["finished_at"], row["held_since"],
+                bool((row["diff"] or "").strip()))
 
 
 def _run(row: sqlite3.Row) -> Run:
@@ -171,6 +173,8 @@ def _choice(conn: sqlite3.Connection, user_id: int, role: str, provider: str | N
         default = catalog.provider(provider).default_model
         model = next((m for m in ((start or ("",))[0], default) if m in ids), None) or sorted(ids)[0]
         effort = start[1] if start and start[0] == model else effort
+    if provider == "custom" and role != "chef" and model in models.toolless(conn, user_id):
+        model = model.split(".")[0]   # a role's run needs tools: the connection's standard model
     return catalog.resolve(model, effort, provider)
 
 
@@ -221,7 +225,9 @@ def settings(user_id: int) -> dict:
                         "rest_left": aichoice.rest_left(conn, user_id, mine) if acting != mine else 0}
         return {"autonomy": autonomy_in(conn, user_id), "provider": aichoice.default_in(conn, user_id), "roles": roles,
                 "models": {p: models.allowed(conn, user_id, p) for p in catalog.PROVIDERS},
-                "model_names": {f"own-{r['slot']}": r["label"] for r in ai_link.custom_rows(conn, user_id)}}
+                "model_names": {f"own-{r['slot']}": r["label"] for r in ai_link.custom_rows(conn, user_id)},
+                "own_models": models.own_models(conn, user_id),
+                "unlisted": models.unlisted(conn, user_id), "full_lists": models.lists_full(conn, user_id)}
 
 
 def configure(user_id: int, role: str | None = None, *, model: str | None = None,
@@ -503,7 +509,7 @@ def claim_next(now: int | None = None) -> Job | None:
     with db.connect() as conn:
         _sweep_dead(conn, now)
         take_next(conn, now)
-        if not slot_free(conn):
+        if hostjobs.update_waiting(conn) or not slot_free(conn):
             return None
         for run in conn.execute(
             "SELECT r.*, t.project_id, t.hold, t.stage, t.title, t.kind FROM agent_runs r"
@@ -519,7 +525,7 @@ def claim_next(now: int | None = None) -> Job | None:
                 continue
             provider, model, effort, way = picked
             conn.execute("UPDATE agent_runs SET status = 'running', started_at = ?, alive_at = ?, provider = ?,"
-                         " model = ?, effort = ?, credential = ?, thoughts = '' WHERE id = ?",
+                         " model = ?, effort = ?, credential = ? WHERE id = ?",
                          (now, now, provider, model, effort, way, run["id"]))
             reports = [(r["role"], r["report"]) for r in conn.execute(
                 "SELECT role, report FROM agent_runs WHERE task_id = ? AND purpose = 'work' AND status = 'done'"
@@ -563,6 +569,11 @@ def _brief_prompt(conn: sqlite3.Connection, job: Job, run: sqlite3.Row) -> str:
     return prompts.explain(conn, job)
 
 
+def stamped(text: str, now: float) -> str:
+    """Thoughts as they are kept: every new paragraph (a thought, a command, a failure) starts with the server's time."""
+    return text.replace("\n\n", time.strftime("\n\n[%H:%M:%S] ", time.localtime(now)))
+
+
 def alive(run_id: int, thoughts: str = "", now: int | None = None, used: int = 0) -> str:
     """Runner: a run is still going (every few seconds). Keeps what its AI wrote meanwhile (only shown, never context)
     and says what the run should do: "run", "pause" (its user paused the agents) or "stop" (the run is over for the
@@ -575,7 +586,7 @@ def alive(run_id: int, thoughts: str = "", now: int | None = None, used: int = 0
         if row is None:
             return "stop"
         conn.execute("UPDATE agent_runs SET alive_at = ?, thoughts = substr(thoughts || ?, -?) WHERE id = ?",
-                     (now, thoughts or "", MAX_THOUGHTS, run_id))
+                     (now, stamped(thoughts or "", now), MAX_THOUGHTS, run_id))
         user_id = _owner(conn, row["task_id"])
         if row["purpose"] == "work" and _over_budget(conn, user_id, row["task_id"], row["effort"], used, now):
             return "stop"
@@ -603,8 +614,9 @@ def requeue_running(now: int | None = None) -> int:
     """Runner: it started again and has no container of before; its runs go back into the queue (nothing failed)."""
     now = int(now if now is not None else time.time())
     with db.connect() as conn:
-        return conn.execute("UPDATE agent_runs SET status = 'queued', started_at = NULL, alive_at = NULL"
-                            " WHERE status = 'running'").rowcount
+        return conn.execute("UPDATE agent_runs SET status = 'queued', started_at = NULL, alive_at = NULL,"
+                            " thoughts = thoughts || ? WHERE status = 'running'",
+                            (stamped("\n\n— restarted by a hub update —", now),)).rowcount
 
 
 # --- the end of a run
@@ -617,7 +629,7 @@ def _try_again(conn: sqlite3.Connection, run: sqlite3.Row, user_id: int, report:
     kind = failures.kind(report)
     if kind not in failures.SWITCH:
         return False
-    if kind == "limit":
+    if kind in failures.REST:
         aichoice.rest(conn, user_id, run["provider"])
     project_id = _task_row(conn, run["task_id"])["project_id"]
     used = (max(0, int(tokens_in)), max(0, int(tokens_out)))
@@ -647,7 +659,7 @@ def _wait_for_an_ai(conn: sqlite3.Connection, run: sqlite3.Row, user_id: int, re
     normal way (the plan first, as the user set it), until one can again, instead of failing the task
     (KONZEPT-AGENTEN.md 10.2). Only when it really has to wait: if one of the AIs would take it at once, the failure
     counts like any other, else the same run would start over and over."""
-    if failures.kind(report) not in ("auth", "limit"):
+    if failures.kind(report) not in failures.WAIT:
         return False
     if _pick_ai(conn, user_id, dict(run, tried="", credential="plan")) is not None:
         return False
@@ -708,10 +720,15 @@ def _finish(conn: sqlite3.Connection, run_id: int, result: str, report: str, tok
                  credential=run["credential"], kind="run", role=run["role"], purpose=run["purpose"], ref=run_id,
                  tokens_in=tokens_in, tokens_out=tokens_out, cache_read=cache[0], cache_write=cache[1],
                  seconds=seconds, partial=partial, now=now)
+    # An answer with nothing to use and no work behind it (reply.unusable), from any AI: the next AI takes it over,
+    # as after an outage. With work committed, the same AI is asked for the missing RESULT line below.
+    why = (reply.unusable(report) if result == "none" and not committed and run["purpose"] != "result" else "")
+    if why:
+        result, report = "failed", failures.unusable(why)
     thoughts = f"\n\n--- thoughts ---\n{run['thoughts']}" if run["thoughts"] else ""
     events.note(conn, task["project_id"], "run_end", task["id"], now, text=report + thoughts, run=run_id,
                 role=run["role"], result=result,
-                ai=run["provider"], tokens_in=tokens_in, tokens_out=tokens_out, cached=cache[0], seconds=seconds,
+                ai=run["provider"], model=run["model"], tokens_in=tokens_in, tokens_out=tokens_out, cached=cache[0], seconds=seconds,
                 failure=failures.kind(report) if result == "failed" else "",
                 tests=None if tests is None else int(tests[0]), committed=committed,
                 late=run["status"] != "running")
@@ -903,7 +920,10 @@ def _finish_explain(conn: sqlite3.Connection, task: sqlite3.Row, user_id: int, r
         "accept" if changed and task["tests_exit"] in (None, 0) else "cancel"
     if pick == "" and taken <= MAX_SELF_DECIDED:
         choice = "again"
-    step = workflow.after_decision(choice, task["stage"], task["returns"], bool(task["manual_check"]), changed)
+    if choice == "accept" and not workflow.can_accept(changed, task["hold_why"]):
+        choice = "again" if taken <= MAX_SELF_DECIDED else "cancel"
+    step = workflow.after_decision(choice, task["stage"], task["returns"], bool(task["manual_check"]), changed,
+                                   task["hold_why"])
     if choice == "again":
         conn.execute("UPDATE agent_tasks SET hint = ? WHERE id = ?", (" ".join(said.split())[:MAX_HINT], task["id"]))
     _enter(conn, user_id, task["id"], step, now)
@@ -973,11 +993,14 @@ def decide(user_id: int, task_id: int, choice: str, hint: str = "", now: int | N
         task = db.owned(conn, "agent_tasks", user_id, task_id)
         if task is None or task["hold"] != "decision" or task["stage"] in workflow.ENDS:
             return False
+        changed = bool(task["diff"].strip())
+        if choice == "accept" and not workflow.can_accept(changed, task["hold_why"]):
+            return False                              # a failed run without work is never taken as done
         if choice == "again":
             conn.execute("UPDATE agent_tasks SET hint = ? WHERE id = ?", (" ".join((hint or "").split())[:MAX_HINT],
                                                                          task_id))
-        step = workflow.after_decision(choice, task["stage"], task["returns"], bool(task["manual_check"]),
-                                       bool(task["diff"].strip()))
+        step = workflow.after_decision(choice, task["stage"], task["returns"], bool(task["manual_check"]), changed,
+                                       task["hold_why"])
         _enter(conn, user_id, task_id, step, now)   # merging needs no run: the runner asks for merges
     return True
 

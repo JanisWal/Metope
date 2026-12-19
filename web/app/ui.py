@@ -1,6 +1,7 @@
 """Parts shared by several pages: the login page, the logged-in frame with its settings drawer, the model picker."""
 import json
 import time
+from dataclasses import replace
 
 from . import catalog, i18n
 from .icons import icon
@@ -11,7 +12,7 @@ from . import ai_link, aichoice, claude_link, db, usage
 
 
 def info_dot(label: str, text: str) -> str:
-    """The "i" of DESIGN.md (section 4): explains a control in our own tip on hover, focus, click or
+    """The "i" of the catalogue (3.2, section 4): explains a control in our own tip on hover, focus, click or
     tap, instead of a line of text that takes room. `label` and `text` are plain text (escaped here)."""
     return (f'<button type="button" class="info-dot" data-tip="{esc(text)}" aria-label="{esc(label)}: {esc(text)}">'
             f'{icon("info")}</button>')
@@ -26,10 +27,14 @@ def fold(title: str, body: str, css: str = "", open_wide: bool = False) -> str:
             f'{icon("chevron_down")}</button><div class="fold-body" hidden>{body}</div></div>')
 
 
-def ai_name(lang: str, provider: str) -> str:
-    """The name of an AI as the page shows it: from the catalog, the user's own AI in the user's language."""
+def ai_name(lang: str, provider: str, names: dict | None = None, model: str = "") -> str:
+    """The name of an AI as the page shows it: from the catalog. A further AI ("custom") goes by the name its owner
+    gave it (`names`: "own-N" -> name; `model` says which connection, without it all of them); "Further AI" only while
+    there is no name."""
     if provider == "custom":
-        return i18n.t(lang, "ai_custom_name")
+        own = names or {}
+        return (own.get(model.split(".")[0]) or " / ".join(own[k] for k in sorted(own) if k.startswith("own-") and "." not in k)
+                or i18n.t(lang, "ai_custom_name"))
     return catalog.provider(provider).name if provider in catalog.PROVIDERS else provider
 
 
@@ -51,7 +56,8 @@ def tools_line(lang: str, provider: str) -> str:
 def model_picker(lang: str, prefix: str, model: str, effort: str, *, label_model: str = "picker_model",
                  label_effort: str = "picker_effort", css: str = "m-select", setting: bool = True,
                  providers: tuple[str, ...] = (catalog.DEFAULT_PROVIDER,), allowed: dict | None = None,
-                 names: dict | None = None) -> str:
+                 names: dict | None = None, own_models: list | None = None,
+                 unlisted: set | None = None, full_lists: bool = False) -> str:
     """Two drop-downs in our own style, AI model and effort level, built from the list in catalog.py. Used wherever a model is chosen: manager chat, regular checks, the roles. The level list holds every
     level of the provider; levels the chosen model does not have are hidden, and static/picker.js keeps that right
     when the model changes (`data-levels`, `data-defaults`). For an AI chosen by strength (catalog.by_strength) a third
@@ -65,8 +71,25 @@ def model_picker(lang: str, prefix: str, model: str, effort: str, *, label_model
     shown = [catalog.provider(p) for p in dict.fromkeys((*providers, own)) if p in catalog.PROVIDERS]
     allowed = allowed or {}
     # only what each user's account offers (models.py; None = not known yet: all), the chosen one always
-    all_models = [(prov, m) for prov in shown for m in prov.models
+    # A further AI's models come from its connections' lists (models.own_models); a role's picker leaves out those
+    # without tools. Each stands in for the catalog's place, with its own hint.
+    owned = {o.id: o for o in own_models or ()}
+    for_run = prefix.startswith("role-") and prefix != "role-chef"
+
+    # A shortened list leaves models out (models.unlisted, OwnModel.top); the chosen one is always there. With the
+    # full list (the user's setting) an AI chosen by strength shows one list, whole names, the strength beside each.
+    def offered(prov: catalog.Provider) -> list[catalog.Model]:
+        if prov.id != "custom" or not owned:
+            found = [m for m in prov.models if m.id not in (unlisted or ()) or m.id == model]
+            return ([replace(m, name=m.id, hint=catalog.strength_of(m)) for m in found]
+                    if full_lists and catalog.by_strength(prov.id) else found)
+        return [replace(found, hint=o.hint) for o in owned.values() if (found := prov.model(o.id)) is not None
+                and (o.id == model or (o.top and not (for_run and o.tools is False)))]
+    all_models = [(prov, m) for prov in shown for m in offered(prov)
                   if allowed.get(prov.id) is None or m.id in allowed[prov.id] or m.id == model]
+    if model not in {m.id for _, m in all_models}:   # a further AI's chosen model that left its list
+        prov = catalog.provider(catalog.provider_of(model))
+        all_models.append((prov, prov.model(model)))
     chosen = next(m for _, m in all_models if m.id == model)
     levels: list[str] = []
     for _, m in all_models:
@@ -78,25 +101,49 @@ def model_picker(lang: str, prefix: str, model: str, effort: str, *, label_model
         return esc(i18n.t(lang, key))
 
     def model_name(prov: catalog.Provider, m: catalog.Model) -> str:
-        if prov.id == "custom":   # the name the user gave his further AI
-            return (names or {}).get(m.id) or ai_name(lang, "custom")
+        if prov.id == "custom":   # the model's short name; with several connections, theirs in front
+            o = owned.get(m.id)
+            if o and o.name:
+                return o.full if len({x.slot for x in owned.values()}) > 1 else o.name
+            return o.label if o and o.label else ai_name(lang, "custom", names, m.id)
         return m.name
+
+    def answering(prov: catalog.Provider, m: catalog.Model) -> str:
+        if prov.id != "custom":
+            return ai_name(lang, prov.id)
+        return owned[m.id].full if m.id in owned else model_name(prov, m)
 
     # An AI chosen by strength (catalog.by_strength): the right box offers weak, middle, strong and the list shows the
     # models of that strength only, without a hint beside them (the box says it already).
-    by_strength = {prov.id for prov in shown if catalog.by_strength(prov.id)}
-    strengths = {m.id: catalog.strength_of(m) for prov, m in all_models if prov.id in by_strength}
+    # Models are chosen by strength per group: an AI (catalog.by_strength), or one further AI's connection whose list
+    # has more than one strength.
+    group = {m.id: (f"custom-{owned[m.id].slot}" if prov.id == "custom" and m.id in owned else prov.id)
+             for prov, m in all_models}
+    by_strength = set() if full_lists else {prov.id for prov in shown if catalog.by_strength(prov.id)}
+    if not full_lists:
+        by_strength |= {g for g in set(group.values()) if g.startswith("custom-")
+                        and len({owned[i].hint for i in group if group[i] == g and owned[i].hint}) > 1}
+    strengths = {m.id: catalog.strength_of(m) for _, m in all_models if group[m.id] in by_strength}
 
     def model_text(prov: catalog.Provider, m: catalog.Model) -> str:
-        hint = texts.get(f"model_hint_{m.hint}", "") if m.hint and prov.id not in by_strength else ""
-        return esc(f"{model_name(prov, m)} · {hint}" if hint else model_name(prov, m))
+        # in the full list the strength stands beside each model that is otherwise chosen by strength
+        word = "strength" if full_lists and (m.id in owned or m.id in no_levels) else "model_hint"
+        hint = texts.get(f"{word}_{m.hint}", "") if m.hint and group[m.id] not in by_strength else ""
+        thinks = texts.get("model_thinks", "") if m.id in owned and owned[m.id].thinks else ""
+        return esc(" · ".join(x for x in (model_name(prov, m), hint, thinks) if x))
+
+    def own_group(model_id: str) -> str:   # picker.js keeps a further AI's strengths to its own connection
+        out = f' data-group="{group[model_id]}"' if group[model_id].startswith("custom-") else ""
+        return out + (' data-plain="1"' if model_id in no_levels else "")
 
     def effort_text(level: str) -> str:
         return esc(texts.get(f"effort_{level}", level))
 
     # The closed box shows only the name (option label, saves room in a tile header); the list shows name and hint.
-    models = "".join(f'<option value="{m.id}" label="{esc(model_name(prov, m))}" data-ai="{esc(ai_name(lang, prov.id))}"'
-                     f'{" selected" if m.id == model else ""}>{model_text(prov, m)}</option>' for prov, m in all_models)
+    # models without levels of their own that stand in one list: no level box for them
+    no_levels = {m.id for prov, m in all_models if full_lists and catalog.by_strength(prov.id)}
+    models = "".join(f'<option value="{m.id}" label="{esc(model_name(prov, m))}" data-ai="{esc(answering(prov, m))}"'
+                     f'{own_group(m.id)}{" selected" if m.id == model else ""}>{model_text(prov, m)}</option>' for prov, m in all_models)
     efforts = "".join(
         f'<option value="{e}"{" selected" if e == effort else ""}{"" if e in chosen.efforts else " hidden"}>'
         f'{effort_text(e)}</option>' for e in levels)
@@ -121,7 +168,7 @@ def model_picker(lang: str, prefix: str, model: str, effort: str, *, label_model
         f'<span class="model-picker" data-provider="{own}">'
         f'<label class="{css} has-select"><select name="model" id="{prefix}-model"{attr("model")} '
         f'aria-label="{label(label_model)}">{models}</select>{chevron}</label>'
-        f'<label class="{css} has-select"{" hidden" if picked else ""}><select name="effort" id="{prefix}-effort"'
+        f'<label class="{css} has-select"{" hidden" if picked or model.startswith("own-") or model in no_levels else ""}><select name="effort" id="{prefix}-effort"'
         f'{attr("effort")} aria-label="{label(label_effort)}" data-levels="{data_levels}" '
         f'data-defaults="{data_defaults}">{efforts}</select>{chevron}</label>{strength_box}</span>'
     )
@@ -140,17 +187,19 @@ KEY_STATES = {
 # The further AIs (ai_link.SLOTS, 21.11.2026): one dialog for all of them, the same steps as KEY_DIALOG (ailink.js), with
 # a name, address and model; the key may stay empty (a local model). The open tile sends "custom" and the server takes
 # the next free place; a row of a connected one sends its place ("custom-3"). Plain fields, no browser checks
-# (DESIGN.md 9): the server says what does not fit (data-field-error).
+# (catalogue 3.2, 9): the server says what does not fit (data-field-error).
+CUSTOM_MORE = """<label>%t.custom_label%<input type="text" name="label" maxlength="40" autocomplete="off" spellcheck="false" placeholder="%t.custom_label_hint%"></label>
+<label>%t.custom_model%<input type="text" name="model" maxlength="100" autocomplete="off" spellcheck="false" placeholder="%t.custom_model_hint%"></label>"""
+
 CUSTOM_DIALOG = """<dialog class="dialog" id="key-dialog-custom" data-provider="custom">
   <h2>%t.custom_title%</h2>
   <form data-step="key" novalidate data-msg-required="%t.msg_required%" data-msg-email="%t.msg_email%">
     <p class="muted">%t.custom_steps%</p>
     <p class="error" role="alert" data-field-error hidden data-endpoint="%t.custom_bad_endpoint%" data-network="%t.custom_network%" data-model="%t.custom_bad_model%" data-full="%t.custom_full%" data-key="%t.custom_bad_key%"></p>
-    <label>%t.custom_label%<input type="text" name="label" maxlength="40" autocomplete="off" spellcheck="false" placeholder="%t.custom_label_hint%"></label>
     <label>%t.custom_endpoint%<input type="text" name="endpoint" required maxlength="300" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://…/v1"></label>
-    <label>%t.custom_model%<input type="text" name="model" required maxlength="100" autocomplete="off" spellcheck="false"></label>
     <label>%t.custom_key%<input type="password" name="key" maxlength="400" autocomplete="off" spellcheck="false"></label>
     <p class="muted"><a class="link" data-key-page target="_blank" rel="noopener noreferrer" hidden>%t.custom_get_key%</a></p>
+    %MORE%
     <div class="actions">
       <button type="button" data-close>%t.cancel%</button>
       <button class="primary" type="submit">%t.claude_confirm%</button>
@@ -425,7 +474,7 @@ def copy_button(lang: str) -> str:
 
 
 def adopt_button(lang: str) -> str:
-    """The arrow next to a command (NORMEN.md N-43): it puts the command into the shell beside it without running it."""
+    """The arrow next to a command (norm N-43): it puts the command into the shell beside it without running it."""
     label = esc(i18n.t(lang, "adopt"))
     return (f'<button class="icon-button card-btn adopt-btn" type="button" data-adopt aria-label="{label}" '
             f'data-tip="{label}">{icon("arrow_right")}</button>')
@@ -574,9 +623,10 @@ def _disconnect_text(lang: str, provider: str, user_id: int, plain: str) -> str:
 
 
 def _model_label(provider: str, model: str, names: dict[str, str]) -> str:
-    """The name of a model as the catalog has it; a further AI's model is its place ("own-3"): the name the user gave."""
+    """The name of a model as the catalog has it; a further AI's model is shown by its connection ("own-3.…"): the name
+    the user gave it."""
     if model.startswith("own-"):
-        return names.get(f"custom-{model[4:]}") or model
+        return names.get(f"custom-{model.split('.')[0][4:]}") or model
     found = catalog.provider(provider).model(model) if provider in catalog.PROVIDERS else None
     return found.name if found else model
 
@@ -592,7 +642,7 @@ def _share(n: int, total: int) -> int:
 
 
 def segment(cls: str, attr: str, items: list[tuple[str, str, bool]], label: str = "") -> str:
-    """A segment switch (NORMEN.md N-08, static/segment.js): `items` are (value, text, chosen); each button carries its
+    """A segment switch (norm N-08, static/segment.js): `items` are (value, text, chosen); each button carries its
     value in `attr`. The script of the page attaches Segment to it."""
     buttons = "".join(f'<button type="button" role="tab" data-seg {attr}="{esc(value)}" aria-selected="{"true" if chosen else "false"}">'
                       f'{esc(text)}</button>' for value, text, chosen in items)
@@ -702,7 +752,7 @@ def _custom_rows(user_id: int) -> list[dict]:
 def _key_dialogs(lang: str, user_id: int) -> str:
     def dialog(provider: str) -> str:
         if provider == "custom":   # address, model and an optional key instead of a page to make a key on
-            return fill(CUSTOM_DIALOG, lang)
+            return fill(CUSTOM_DIALOG, lang, MORE=fold(i18n.t(lang, "custom_more"), fill(CUSTOM_MORE, lang)))
         if provider in ai_link.DEVICE_LOGIN:   # sign-in at OpenAI with a one-time code, and the API key beside it
             return fill(DEVICE_DIALOG, lang, ID=provider, NAME=esc(ai_name(lang, provider)),
                         DISCONNECT=_disconnect_text(lang, provider, user_id, "key_disconnect_text"),

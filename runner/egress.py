@@ -42,8 +42,8 @@ HEAD_LIMIT = 8192
 CONNECT_TIMEOUT = 10
 IDLE_TIMEOUT = 120
 TOTAL_TIMEOUT = 300
-MAX_CLIENTS = 32                         # connections of one port together; more wait for a free place
-PER_CLIENT = 8                           # connections of one address (one job) at once; more are refused at once
+MAX_CLIENTS = 48                         # connections of one port together; more wait for a free place
+PER_CLIENT = 16                           # connections of one address (one job) at once; more are refused at once
 # The gateways: AI -> (upstream host, port). A ticket only works at the gateway of its own AI.
 GATEWAYS = {"claude": ("api.anthropic.com", 3130), "mistral": ("api.mistral.ai", 3131), "custom": ("", 3132),
             "chatgpt": ("chatgpt.com", 3133)}
